@@ -148,13 +148,17 @@ export const parseFactoryConfig = (text: string): Reading<FactoryConfig> => {
       return failed("bad-config");
     }
     if (projects.some((project) => project.key === key)) return failed("bad-config");
-    const rootName =
-      typeof root === "string" && PROJECT_KEY.test(root) && !/\s/.test(root) ? root : undefined;
+    if (
+      root !== undefined &&
+      (typeof root !== "string" || !PROJECT_KEY.test(root) || /\s/.test(root))
+    ) {
+      return failed("bad-config");
+    }
     projects.push({
       key,
       name: scrub(name, 60) || key,
       repo,
-      ...(rootName ? { root: rootName } : {}),
+      ...(root === undefined ? {} : { root }),
     });
   }
   return { ok: true, value: { mac: scrub(config.mac, 40) || "This Mac", projects } };

@@ -1,9 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- test fixtures use the Node temp filesystem.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { parseFactoryConfig } from "./factory-status.ts";
 import {
   countKnownFindingsForTest,
   readKnownFindingsCount,
@@ -66,4 +68,62 @@ describe("project health", () => {
     expect(health.files.board).toEqual({ name: "BOARD.md", exists: true });
     expect(health.files.spec).toEqual({ name: "SPEC.md", exists: false });
   });
+
+  it("checklist 35: refuses a symlinked factory folder", async () => {
+    const home = testHome();
+    const root = NodePath.join(home, "Code", "almanac");
+    const elsewhere = NodePath.join(home, "elsewhere");
+    NodeFS.mkdirSync(root, { recursive: true });
+    NodeFS.mkdirSync(elsewhere);
+    NodeFS.writeFileSync(NodePath.join(elsewhere, "KNOWN-FINDINGS.md"), "- outside\n");
+    NodeFS.symlinkSync(elsewhere, NodePath.join(root, "factory"), "dir");
+
+    await expect(
+      readKnownFindingsCount(home, {
+        key: "almanac",
+        name: "Almanac",
+        repo: "example-org/almanac",
+        root: "almanac",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("checklist 35: refuses a findings FIFO without reading it", async () => {
+    const home = testHome();
+    const root = NodePath.join(home, "Code", "almanac");
+    NodeFS.mkdirSync(NodePath.join(root, "factory"), { recursive: true });
+    NodeChildProcess.execFileSync("mkfifo", [
+      NodePath.join(root, "factory", "KNOWN-FINDINGS.md"),
+    ]);
+
+    await expect(
+      readKnownFindingsCount(home, {
+        key: "almanac",
+        name: "Almanac",
+        repo: "example-org/almanac",
+        root: "almanac",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each(["../elsewhere", "bad root", "/absolute", 42, null])(
+    "checklist 35: refuses an invalid configured root %j",
+    (root) => {
+      expect(
+        parseFactoryConfig(
+          JSON.stringify({
+            mac: "Synthetic Mac",
+            projects: [
+              {
+                key: "synthetic-almanac",
+                name: "Synthetic Almanac",
+                repo: "example-org/almanac",
+                root,
+              },
+            ],
+          }),
+        ),
+      ).toEqual({ ok: false, errorCategory: "bad-config" });
+    },
+  );
 });
