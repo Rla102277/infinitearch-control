@@ -6,6 +6,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { ciFromStatusCheckRollup, deriveMergeQueue, parseLatestGateComment } from "./pr-gates.ts";
+
 export const MAX_STATUS_BYTES = 64 * 1024;
 export const PROBE_EVERY_MS = 15 * 60_000;
 
@@ -155,6 +157,8 @@ export interface RawPullRequest {
   readonly createdAt: string;
   readonly mergedAt: string | null;
   readonly headRefName: string;
+  readonly comments?: ReadonlyArray<unknown>;
+  readonly statusCheckRollup?: unknown;
 }
 
 type SourceHealth = {
@@ -356,17 +360,35 @@ const projectRow = (
 ) => {
   const pullRequests = rowsOf(reading)
     .filter(({ number }) => Number.isSafeInteger(number) && number >= 0)
-    .map((row) => ({
-      number: row.number,
-      title: scrub(row.title, 120),
-      state: row.state === "MERGED" ? "merged" : "open",
-      draft: row.isDraft === true,
-      branch: scrub(row.headRefName, 80),
-      wave: waveOf(row.headRefName),
-      createdAt: instant(row.createdAt),
-      mergedAt: row.mergedAt === null ? null : instant(row.mergedAt),
-      listed: row.state === "OPEN" || now - instant(row.mergedAt) <= MERGED_FOR_MS,
-    }))
+    .map((row) => {
+      const gate = parseLatestGateComment(row.comments);
+      return {
+        number: row.number,
+        title: scrub(row.title, 120),
+        state: row.state === "MERGED" ? "merged" : "open",
+        draft: row.isDraft === true,
+        branch: scrub(row.headRefName, 80),
+        wave: waveOf(row.headRefName),
+        createdAt: instant(row.createdAt),
+        mergedAt: row.mergedAt === null ? null : instant(row.mergedAt),
+        ci: ciFromStatusCheckRollup(row.statusCheckRollup),
+        ...(gate === null
+          ? {}
+          : {
+              builderFamily: gate.builder,
+              reviewerFamily: gate.reviewer,
+              sameFamily: gate.sameFamily,
+              touchesSpine: gate.spine,
+              gates: {
+                verdict: gate.verdict,
+                security: gate.security,
+                design: gate.design,
+                qa: gate.qa,
+              },
+            }),
+        listed: row.state === "OPEN" || now - instant(row.mergedAt) <= MERGED_FOR_MS,
+      };
+    })
     .filter(({ listed }) => listed)
     .map(({ listed: _, ...row }) => row)
     // Open ones first, then the newest, so a cut list loses the oldest merges.
@@ -423,6 +445,17 @@ const assemble = (input: StatusInput) => {
     .map((row) => workerRow(row, worktrees, known, now))
     .toSorted((a, b) => Number(ENDED.includes(a.stage)) - Number(ENDED.includes(b.stage)));
   const unread = projects.find((project) => !project.source.ok);
+  const openPullRequests = projects.flatMap((project) =>
+    project.pullRequests
+      .filter((pullRequest) => pullRequest.state === "open")
+      .map((pullRequest) => ({
+        project: project.key,
+        number: pullRequest.number,
+        createdAt: pullRequest.createdAt,
+        ci: pullRequest.ci,
+        ...(pullRequest.gates === undefined ? {} : { gates: pullRequest.gates }),
+      })),
+  );
   return {
     schemaVersion: 1,
     mac: { label: input.mac },
@@ -446,6 +479,7 @@ const assemble = (input: StatusInput) => {
         input.crews.from === "probe" ? crewRow(row, input.crews.source.at) : keptCrewRow(row),
       ),
     projects,
+    mergeQueue: deriveMergeQueue(openPullRequests),
   };
 };
 
@@ -574,7 +608,8 @@ const readRows = async <A = Row>(
   }
 };
 
-const PULL_REQUEST_FIELDS = "number,title,state,isDraft,createdAt,mergedAt,headRefName";
+const PULL_REQUEST_FIELDS =
+  "number,title,state,isDraft,createdAt,mergedAt,headRefName,comments,statusCheckRollup";
 
 const readPullRequests = async (
   run: Run,
