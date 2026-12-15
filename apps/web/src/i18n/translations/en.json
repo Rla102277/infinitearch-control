@@ -22957,6 +22957,10 @@
   "7d97b815ab824d64": "Draft. ",
   "0652de03be0123ee": [
     "Wave ",
+  "87d0b7005cf0bc62": "Brief",
+  "860a51cbcc230261": "Open brief",
+  "53a604da28208fa1": [
+    "Builds: ",
     {
       "i": 1,
       "v": "v"
@@ -22982,6 +22986,8 @@
   "9461c665a44f1980": "Studio runner",
   "1ee0912d594fa8e8": [
     "checked ",
+  "069ceea3be26c236": [
+    "Judging progress: ",
     {
       "i": 1,
       "v": "v"
@@ -22991,6 +22997,34 @@
   "df70e90bdb3c2adc": "CI",
   "8094156a70919286": "Local check",
   "35f16b5452140293": "Stale",
+  "55a0a9ca59b376ab": "Blind sheet",
+  "6d593b9751c3f9c0": [
+    "Picked: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "34517def38a01108": [
+    "Overall: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4fb1cb70618c4301": "Key",
+  "6090ea8b071ebd4f": "No bake-offs running",
+  "7dbcd3d2f3d21349": [
+    "Choose ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645a494137427f": "Answer saved. The list will update after the next reading.",
+  "7c3a986d34acb9c9": "The answer could not be saved.",
+  "856c6ca853677dd5": "Answering is not available yet.",
+  "2d8772b9284a3873": "Saving answer.",
   "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "2bd26446508bc312": "This machine request no longer exists.",
