@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterJobsByProject, isWorkingNow, jobStageLabel } from "../JobsPanel";
+import {
+  filterJobsByProject,
+  getJobSourceState,
+  getWorkingNowCount,
+  isWorkingNow,
+  jobStageLabel,
+} from "../JobsPanel";
 
 const worker = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -21,7 +27,8 @@ describe("B. Jobs", () => {
   it("checklist 5: maps job stages to the live board states", () => {
     expect(jobStageLabel(worker())).toBe("building");
     expect(jobStageLabel(worker({ stage: "done" }))).toBe("merged");
-    expect(jobStageLabel(worker({ stage: "failed" }))).toBe("needs-you");
+    expect(jobStageLabel(worker({ stage: "failed" }))).toBe("failed");
+    expect(jobStageLabel(worker({ stage: "stopped" }))).toBe("stopped");
   });
 
   it("checklist 7: job rows include fixed status data in a status table", () => {
@@ -43,6 +50,8 @@ describe("B. Jobs", () => {
     ];
     expect(filterJobsByProject(rows, "almanac")).toHaveLength(2);
     expect(rows.filter(isWorkingNow)).toHaveLength(1);
+    expect(getWorkingNowCount(rows)).toBe(1);
+    expect(getWorkingNowCount(filterJobsByProject(rows, "orchard"))).toBe(1);
   });
 
   it("checklist 9: failed, stalled, exited and unverifiable workers remain flagged", () => {
@@ -50,5 +59,15 @@ describe("B. Jobs", () => {
     expect(worker({ flag: "stalled" }).flag).toBe("stalled");
     expect(worker({ liveness: "exited", flag: "exited" }).flag).toBe("exited");
     expect(worker({ liveness: "unverifiable", flag: "unverifiable" }).flag).toBe("unverifiable");
+  });
+
+  it("checklist 9: failed or stale worker readings are unavailable, never empty", () => {
+    const source = { ok: true, at: 1_000, errorCategory: null } as const;
+    expect(getJobSourceState(source, 1_000, 1_000)).toBe("ready");
+    expect(getJobSourceState({ ...source, ok: false }, 1_000, 1_000)).toBe("failed");
+    expect(getJobSourceState(source, 1_000, 1_000 + 10 * 60_000 + 1)).toBe("stale");
+    expect(getJobSourceState(source, 1_000 + 10 * 60_000 + 1, 1_000 + 10 * 60_000 + 1)).toBe(
+      "stale",
+    );
   });
 });
