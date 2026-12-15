@@ -19,7 +19,13 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
-import { useForemanSendAction, useSaveSpecAction, type FactoryAction } from "../actions";
+import {
+  type FactoryAction,
+  type ForemanSendInput,
+  type ForemanSendResult,
+  useForemanSendAction,
+  useSaveSpecAction,
+} from "../actions";
 import { Section } from "../almanac/Section";
 import {
   EMPTY_SPEC_DRAFT,
@@ -43,7 +49,7 @@ function updateDraftField(
   return next;
 }
 
-type SendInput = { readonly project: string; readonly text: string };
+type SaveInput = { readonly project: string; readonly text: string };
 
 export function SpecChatPanel({ status }: PanelProps) {
   return (
@@ -61,8 +67,8 @@ export function SpecChatView({
   sendAction,
 }: {
   readonly status: PanelProps["status"];
-  readonly saveAction: FactoryAction<SendInput>;
-  readonly sendAction: FactoryAction<SendInput>;
+  readonly saveAction: FactoryAction<SaveInput>;
+  readonly sendAction: FactoryAction<ForemanSendInput, ForemanSendResult>;
 }) {
   const gt = useGT();
   const projects = status.projects;
@@ -102,7 +108,13 @@ export function SpecChatView({
     const text = `${SEND_PREFIX}\n\n${formatSpecDraft(draft)}`;
     const result = await sendAction.run({ project, text });
     setConfirmOpen(false);
-    setNotice(result.ok ? gt`Sent to Foreman` : gt`Could not send to Foreman`);
+    setNotice(
+      result.ok
+        ? gt`Sent to Foreman`
+        : result.reason === "no-thread"
+          ? gt`Pick a Foreman thread for this project first`
+          : gt`Could not send to Foreman`,
+    );
   };
 
   const hasDraft = Object.values(draft).some((value) => value.trim() !== "");

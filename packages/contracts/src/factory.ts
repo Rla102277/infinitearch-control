@@ -4,7 +4,6 @@ export const FactoryStatusInput = Schema.Struct({});
 
 export const FactoryStatusResult = Schema.NullOr(Schema.String);
 
-const FACTORY_MESSAGE_MAX_CHARS = 4_000;
 const FACTORY_SPEC_MAX_BYTES = 64 * 1024;
 
 const Key = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100));
@@ -14,15 +13,20 @@ const isWritten = Schema.makeFilter(
   { expected: "text without NUL characters that is not blank" },
 );
 
-export const FactoryForemanSendInput = Schema.Struct({
+/** A thread of this app: the environment it lives in and its id. */
+const ForemanThread = Schema.Struct({ environmentId: Key, threadId: Key });
+export type FactoryForemanThread = typeof ForemanThread.Type;
+
+export const FactoryForemanThreadsInput = Schema.Struct({});
+/** Each project's key, with the thread that is its Foreman. A project without a pick is absent. */
+export const FactoryForemanThreadsResult = Schema.Record(Key, ForemanThread);
+
+export const FactorySaveForemanThreadInput = Schema.Struct({
   project: Key,
-  text: Schema.String.check(Schema.isMaxLength(FACTORY_MESSAGE_MAX_CHARS), isWritten),
-  /** Steer the running turn instead of queueing behind it. */
-  steer: Schema.optionalKey(Schema.Boolean),
-  /** An agent row's `key` in the status document. Without it, the project's own Foreman. */
-  agentKey: Schema.optionalKey(Key),
+  /** Null clears the pick. */
+  thread: Schema.NullOr(ForemanThread),
 });
-export type FactoryForemanSendInput = typeof FactoryForemanSendInput.Type;
+export type FactorySaveForemanThreadInput = typeof FactorySaveForemanThreadInput.Type;
 
 /** Takes nothing: the program and its arguments are fixed on the server. */
 export const FactoryCheckNowInput = Schema.Struct({});

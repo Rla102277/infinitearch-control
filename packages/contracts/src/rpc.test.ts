@@ -3,7 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
-import { FactoryForemanSendInput, FactorySaveSpecInput } from "./factory.ts";
+import { FactorySaveForemanThreadInput, FactorySaveSpecInput } from "./factory.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
@@ -20,14 +20,13 @@ describe("WebSocket RPC contracts", () => {
   });
 
   it("caps what a factory action may send", () => {
-    const send = Schema.decodeUnknownExit(FactoryForemanSendInput);
+    const pick = Schema.decodeUnknownExit(FactorySaveForemanThreadInput);
     const save = Schema.decodeUnknownExit(FactorySaveSpecInput);
-    const sends = (text: string) => Exit.isSuccess(send({ project: "synthetic", text }));
     const saves = (text: string) => Exit.isSuccess(save({ project: "synthetic", text }));
-    expect(sends("x".repeat(4_000))).toBe(true);
-    expect(sends("x".repeat(4_001))).toBe(false);
-    expect(sends(" \n")).toBe(false);
-    expect(sends("cut\0short")).toBe(false);
+    const thread = { environmentId: "synthetic-environment", threadId: "synthetic-thread" };
+    expect(Exit.isSuccess(pick({ project: "synthetic", thread }))).toBe(true);
+    expect(Exit.isSuccess(pick({ project: "synthetic", thread: null }))).toBe(true);
+    expect(Exit.isSuccess(pick({ project: "synthetic", thread: { threadId: "x" } }))).toBe(false);
     expect(saves("x".repeat(64 * 1024))).toBe(true);
     // Under the limit in characters, over it in bytes.
     expect(saves("界".repeat(22_000))).toBe(false);

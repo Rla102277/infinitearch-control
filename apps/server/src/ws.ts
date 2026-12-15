@@ -3907,7 +3907,8 @@ const layerWsRpc = (
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
             providerSessionManager.subscribePromptSuggestion(input.threadId),
           [WS_METHODS.factoryStatus]: (_input) => factoryStatus.read(),
-          [WS_METHODS.factoryForemanSend]: (input) => factoryActions.foremanSend(input),
+          [WS_METHODS.factoryForemanThreads]: (_input) => factoryActions.foremanThreads(),
+          [WS_METHODS.factorySaveForemanThread]: (input) => factoryActions.saveForemanThread(input),
           [WS_METHODS.factoryCheckNow]: (_input) => factoryActions.checkNow(),
           [WS_METHODS.factoryAnswerNeed]: (input) => factoryActions.answerNeed(input),
           [WS_METHODS.factorySaveSpec]: (input) => factoryActions.saveSpec(input),

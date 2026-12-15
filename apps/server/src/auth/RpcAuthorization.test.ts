@@ -178,7 +178,8 @@ describe("RPC scope middleware", () => {
 describe("factory actions", () => {
   const tested = [
     WS_METHODS.factoryStatus,
-    WS_METHODS.factoryForemanSend,
+    WS_METHODS.factoryForemanThreads,
+    WS_METHODS.factorySaveForemanThread,
     WS_METHODS.factoryCheckNow,
     WS_METHODS.factoryAnswerNeed,
     WS_METHODS.factorySaveSpec,
@@ -194,7 +195,8 @@ describe("factory actions", () => {
     const act = (method: string) => () => Effect.sync(() => void done.push(method));
     const handlers = group.toLayer({
       [WS_METHODS.factoryStatus]: () => Effect.succeed(null),
-      [WS_METHODS.factoryForemanSend]: act("send"),
+      [WS_METHODS.factoryForemanThreads]: () => Effect.succeed({}),
+      [WS_METHODS.factorySaveForemanThread]: act("send"),
       [WS_METHODS.factoryCheckNow]: act("check"),
       [WS_METHODS.factoryAnswerNeed]: act("answer"),
       [WS_METHODS.factorySaveSpec]: act("save"),
@@ -209,8 +211,9 @@ describe("factory actions", () => {
     Effect.gen(function* () {
       const { client, done } = yield* clientFor([AuthOrchestrationReadScope]);
       expect(yield* client[WS_METHODS.factoryStatus]({})).toBe(null);
+      expect(yield* client[WS_METHODS.factoryForemanThreads]({})).toEqual({});
       for (const request of [
-        client[WS_METHODS.factoryForemanSend]({ project: "synthetic", text: "Go" }),
+        client[WS_METHODS.factorySaveForemanThread]({ project: "synthetic", thread: null }),
         client[WS_METHODS.factoryCheckNow]({}),
         client[WS_METHODS.factoryAnswerNeed]({ id: "synthetic", answer: "a" }),
         client[WS_METHODS.factorySaveSpec]({ project: "synthetic", text: "Goal" }),
@@ -221,18 +224,6 @@ describe("factory actions", () => {
         });
       }
       expect(done).toEqual([]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("needs the grant that signs accounts out before it passes /logout to a Foreman", () =>
-    Effect.gen(function* () {
-      const { client, done } = yield* clientFor([AuthOrchestrationOperateScope]);
-      const send = client[WS_METHODS.factoryForemanSend];
-      expect(yield* Effect.flip(send({ project: "synthetic", text: " /LOGOUT " }))).toMatchObject({
-        requiredPermission: AuthProvidersManageScope,
-      });
-      yield* send({ project: "synthetic", text: "Do not /logout" });
-      expect(done).toEqual(["send"]);
     }).pipe(Effect.scoped),
   );
 });

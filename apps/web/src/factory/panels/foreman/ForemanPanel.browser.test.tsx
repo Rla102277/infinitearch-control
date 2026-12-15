@@ -1,87 +1,227 @@
 import * as Result from "effect/Result";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../../test/render";
+import type { FactoryAction, ForemanSendInput } from "../../actions";
 import { decodeFactoryStatus, type FactoryStatus } from "../../types";
 import fixture from "../../fixtures/factory-status.synthetic.json";
-import { ForemanPanel } from "../ForemanPanel";
+import { ForemanEntryView, ForemanPanel } from "../ForemanPanel";
+import type { ForemanPick, ForemanThreadRow } from "./threads";
 
 const NOW = 1_765_814_400_000;
-const STORAGE_KEY = "infinitearch.factory.foreman.synthetic-almanac";
 const FIXTURE = Result.getOrThrow(decodeFactoryStatus(JSON.stringify(fixture)));
 const PROJECT = FIXTURE.projects.find((project) => project.key === "synthetic-almanac");
 if (PROJECT === undefined) throw new Error("The synthetic fixture needs the Almanac project.");
-const STATUS: FactoryStatus = {
-  ...FIXTURE,
-  projects: [PROJECT],
-  agents: FIXTURE.agents.filter((agent) => agent.project === PROJECT.key),
-  ...(FIXTURE.foremen === undefined
-    ? {}
-    : { foremen: FIXTURE.foremen.filter((foreman) => foreman.project === PROJECT.key) }),
+const STATUS: FactoryStatus = { ...FIXTURE, projects: [PROJECT] };
+
+const row = (threadId: string, overrides: Partial<ForemanThreadRow> = {}): ForemanThreadRow => ({
+  environmentId: "synthetic-environment",
+  threadId,
+  title: `Synthetic ${threadId}`,
+  provider: "synthetic-provider",
+  model: "Synthetic Model",
+  state: "working",
+  updatedAt: NOW - 120_000,
+  archived: false,
+  ...overrides,
+});
+const FOREMAN = row("foreman");
+const OTHER = row("other", { state: "done" });
+const ready = (thread: ForemanThreadRow): ForemanPick => ({
+  kind: "ready",
+  thread: { environmentId: thread.environmentId, threadId: thread.threadId },
+  row: thread,
+});
+const REPLY = { text: "Wave 2 is moving. Two reviews are waiting.", at: NOW - 120_000 };
+
+const sendAction = (available = true) => {
+  const run = vi.fn(async (_input: ForemanSendInput) => ({ ok: true }) as const);
+  const action: FactoryAction<ForemanSendInput> = { available, pending: false, run };
+  return { action, run };
 };
 
-const renderPanel = (status: FactoryStatus = STATUS) =>
-  render(<ForemanPanel status={status} now={NOW} />);
+const renderView = (
+  overrides: Partial<Parameters<typeof ForemanEntryView>[0]> = {},
+  send = sendAction(),
+) => {
+  const onPick = vi.fn();
+  const onPopOut = vi.fn();
+  const screen = render(
+    <ForemanEntryView
+      project={PROJECT}
+      candidates={[FOREMAN, OTHER]}
+      pick={ready(FOREMAN)}
+      reply={REPLY}
+      now={NOW}
+      canPick
+      onPick={onPick}
+      onPopOut={onPopOut}
+      send={send.action}
+      {...overrides}
+    />,
+  );
+  return { screen, onPick, onPopOut, send };
+};
 
 describe("Foreman panel", () => {
-  it("checklist 1: chooses a project chat and persists that choice", async () => {
-    localStorage.removeItem(STORAGE_KEY);
-    const chat = FIXTURE.agents.find((agent) => agent.kind === "chat");
-    if (chat === undefined) throw new Error("The synthetic fixture needs a chat.");
-    const status = {
-      ...FIXTURE,
-      agents: [
-        ...FIXTURE.agents,
-        { ...chat, key: "synthetic-other-chat", title: "Synthetic other chat" },
-      ],
-    };
-    await using screen = await renderPanel(status);
+  it("checklist 1: picks one of this app's threads, newest first with provider and model", async () => {
+    const { screen, onPick } = renderView();
+    await using view = await screen;
 
-    await userEvent.click(screen.getByRole("combobox", { name: "Foreman chat Synthetic Almanac" }));
+    await userEvent.click(view.getByRole("combobox", { name: "Foreman thread Synthetic Almanac" }));
+    await expect.element(view.getByRole("option", { name: /Synthetic other/ })).toBeInTheDocument();
     await expect
-      .element(screen.getByRole("option", { name: "Synthetic other chat" }))
+      .element(
+        view.getByRole("option", { name: /synthetic-provider · Synthetic Model · 2m ago/ }).first(),
+      )
       .toBeInTheDocument();
-    await userEvent.click(screen.getByRole("option", { name: "Synthetic other chat" }));
+    await userEvent.click(view.getByRole("option", { name: /Synthetic other/ }));
 
-    expect(localStorage.getItem(STORAGE_KEY)).toBe("synthetic-other-chat");
+    expect(onPick).toHaveBeenCalledWith({
+      environmentId: "synthetic-environment",
+      threadId: "other",
+    });
   });
 
-  it("checklist 2: shows the selected Foreman's latest reply, state and update time", async () => {
-    localStorage.removeItem(STORAGE_KEY);
-    await using screen = await renderPanel();
+  it("checklist 2: shows the picked thread's latest reply, state and update time", async () => {
+    const { screen } = renderView();
+    await using view = await screen;
 
     await expect
-      .element(screen.getByText("Wave 2 is moving. Two reviews are waiting."))
+      .element(view.getByText("Wave 2 is moving. Two reviews are waiting."))
       .toBeInTheDocument();
-    await expect.element(screen.getByText("Working")).toBeInTheDocument();
-    await expect.element(screen.getByText("2m ago")).toBeInTheDocument();
+    await expect.element(view.getByText("Working")).toBeInTheDocument();
+    await expect.element(view.getByText("2m ago").first()).toBeInTheDocument();
   });
 
-  it("checklist 3: keeps the message box visible without a chat and explains unavailable sending", async () => {
-    localStorage.setItem(STORAGE_KEY, "");
-    await using screen = await renderPanel();
+  it("checklist 2: says a thread has no reply yet and shows each state it can be in", async () => {
+    const { screen } = renderView({
+      reply: null,
+      pick: ready(row("foreman", { state: "errored" })),
+    });
+    await using view = await screen;
 
-    expect(screen.getByRole("textbox", { name: "Message the Foreman" })).toBeInTheDocument();
+    await expect.element(view.getByText("No reply yet")).toBeInTheDocument();
+    await expect.element(view.getByText("Errored")).toBeInTheDocument();
+  });
+
+  it("checklist 3: sends a message to the picked thread and queues it unless steering", async () => {
+    const send = sendAction();
+    const { screen } = renderView({}, send);
+    await using view = await screen;
+
+    await userEvent.type(view.getByRole("textbox", { name: "Message the Foreman" }), "Go on");
+    await userEvent.click(view.getByRole("button", { name: "Send message" }));
+    expect(send.run).toHaveBeenLastCalledWith({ project: "synthetic-almanac", text: "Go on" });
+    await expect.element(view.getByText("Message sent.")).toBeInTheDocument();
+
+    await userEvent.type(view.getByRole("textbox", { name: "Message the Foreman" }), "Now");
+    await userEvent.click(view.getByRole("switch", { name: "Steer the running turn" }));
+    await userEvent.click(view.getByRole("button", { name: "Send message" }));
+    expect(send.run).toHaveBeenLastCalledWith({
+      project: "synthetic-almanac",
+      text: "Now",
+      steer: true,
+    });
+  });
+
+  it("checklist 3: keeps steering off unless the Foreman is working, and says why", async () => {
+    const { screen } = renderView({ pick: ready(OTHER) });
+    await using view = await screen;
+
+    expect(view.getByRole("switch", { name: "Steer the running turn" })).toBeDisabled();
+    await expect
+      .element(view.getByText(/Steering is only possible while the Foreman is working/))
+      .toBeInTheDocument();
+  });
+
+  it("checklist 3: explains a message that cannot be sent and keeps the box on screen", async () => {
+    const { screen } = renderView({ pick: { kind: "none" } }, sendAction());
+    await using view = await screen;
+
+    expect(view.getByRole("textbox", { name: "Message the Foreman" })).toBeInTheDocument();
+    expect(view.getByRole("button", { name: "Send message" })).toBeDisabled();
+    await expect
+      .element(view.getByText("Pick a Foreman thread to send it a message."))
+      .toBeInTheDocument();
+  });
+
+  it("checklist 3: says when this connection may not send", async () => {
+    const { screen } = renderView({}, sendAction(false));
+    await using view = await screen;
+
+    expect(view.getByRole("button", { name: "Send message" })).toBeDisabled();
+    await expect
+      .element(view.getByText("This connection cannot send messages."))
+      .toBeInTheDocument();
+  });
+
+  it("checklist 4: opens the picked thread in this app, here or in its own window", async () => {
+    const { screen, onPopOut } = renderView();
+    await using view = await screen;
+
+    await expect
+      .element(view.getByRole("link", { name: "Open thread" }))
+      .toHaveAttribute("href", "/synthetic-environment/foreman");
+    await userEvent.click(view.getByRole("button", { name: "Open in new window" }));
+    expect(onPopOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("checklist 4: with no pick, says why nothing opens and keeps the picker one tap away", async () => {
+    const { screen } = renderView({ pick: { kind: "none" }, reply: null });
+    await using view = await screen;
+
+    expect(view.getByRole("button", { name: "Open thread" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "Open in new window" })).toBeDisabled();
+    await expect.element(view.getByText("Pick a thread to open it.")).toBeInTheDocument();
+    await expect
+      .element(view.getByText("No Foreman thread is picked. Choose one above."))
+      .toBeInTheDocument();
+    expect(view.getByRole("combobox", { name: "Foreman thread Synthetic Almanac" })).toBeEnabled();
+  });
+
+  it("checklist 4: shows a deleted or archived pick and lets another thread be picked", async () => {
+    const thread = { environmentId: "synthetic-environment", threadId: "foreman" };
+    const gone = renderView({ pick: { kind: "gone", thread }, reply: null });
+    {
+      await using view = await gone.screen;
+      await expect
+        .element(
+          view.getByText("The picked thread was deleted or is gone. Choose another one above."),
+        )
+        .toBeInTheDocument();
+      expect(view.getByRole("button", { name: "Open thread" })).toBeDisabled();
+      await userEvent.click(
+        view.getByRole("combobox", { name: "Foreman thread Synthetic Almanac" }),
+      );
+      await userEvent.click(view.getByRole("option", { name: /Synthetic other/ }));
+      expect(gone.onPick).toHaveBeenCalledWith({
+        environmentId: "synthetic-environment",
+        threadId: "other",
+      });
+    }
+
+    const archived = renderView({
+      pick: { kind: "archived", thread, row: row("foreman", { archived: true }) },
+      reply: null,
+    });
+    await using view = await archived.screen;
+    await expect
+      .element(view.getByText("The picked thread is archived. Choose another one above."))
+      .toBeInTheDocument();
+    expect(view.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
+  it("checklist 1: the connected panel starts with no pick and says this app has no thread to pick", async () => {
+    await using screen = await render(<ForemanPanel status={STATUS} now={NOW} />);
+
+    await expect
+      .element(
+        screen.getByText("This app has no threads to pick yet. Start one, then pick it here."),
+      )
+      .toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
-    await expect
-      .element(screen.getByText("Message delivery is not collected yet."))
-      .toBeInTheDocument();
-    await userEvent.click(screen.getByRole("switch", { name: "Steer the running turn" }));
-    await expect
-      .element(screen.getByRole("switch", { name: "Steer the running turn" }))
-      .toHaveAttribute("aria-checked", "true");
-  });
-
-  it("checklist 4: does not turn a row key into an unsafe Orca or thread destination", async () => {
-    localStorage.removeItem(STORAGE_KEY);
-    await using screen = await renderPanel();
-
-    expect(screen.getByRole("button", { name: "Open in Orca" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open as thread" })).toBeDisabled();
-    await expect
-      .element(screen.getByText("A safe destination is not collected yet."))
-      .toBeInTheDocument();
   });
 });
