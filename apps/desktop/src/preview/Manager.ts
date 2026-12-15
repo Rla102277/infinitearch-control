@@ -181,9 +181,9 @@ const buildPreviewPictureInPictureDataUrl = (): string => {
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
     >
-    <meta name="color-scheme" content="dark">
+    <meta name="color-scheme" content="light">
     <style>
-      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f2ede3; }
       body { display: grid; place-items: center; }
       img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
     </style>

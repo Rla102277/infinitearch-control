@@ -15,6 +15,7 @@ import {
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
+  isFirstRunHomePath,
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
   resolveHostedFirstRunDecision,
@@ -123,10 +124,10 @@ export function FirstRunGate({
     (!enabled && !hostedStatic) ||
     (hostedStatic && hydrated) ||
     (hydrated && onboardingCompletedAt !== null);
-  // Setup opens by itself only from the home route. A direct link, such as
+  // Setup opens by itself only from the home route (`/` or the Factory). A direct link, such as
   // Settings, opens as asked so setup can never lock a user out of the app.
   const wizardOwnsRoute = useLocation({
-    select: (location) => !settled && location.pathname === "/",
+    select: (location) => !settled && isFirstRunHomePath(location.pathname),
   });
   const bootstrapped = useAtomValue(
     settled ? SETTLED_TRUE_ATOM : allEnvironmentShellsBootstrappedAtom,

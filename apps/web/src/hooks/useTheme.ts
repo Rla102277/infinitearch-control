@@ -138,7 +138,23 @@ function syncDesktopTheme(bridge: DesktopThemeBridge | undefined) {
   });
 }
 
+// Older installs may still hold a dark or system choice. Rewrite it once at boot so it cannot
+// resurface, for example if a later build reads these keys again.
+function resetStoredThemeChoices() {
+  try {
+    const storage = window.localStorage;
+    for (const key of ["t3code:theme", "t3code:theme-appearance-mode"]) {
+      if (storage.getItem(key) !== "light") storage.setItem(key, "light");
+    }
+    storage.removeItem("t3code:theme-follow-system");
+    storage.removeItem("t3code:theme-halves:v1");
+  } catch {
+    // Storage can be blocked; the render path above never reads it.
+  }
+}
+
 if (typeof document !== "undefined" && typeof window !== "undefined") {
+  resetStoredThemeChoices();
   applyLightTheme();
 }
 

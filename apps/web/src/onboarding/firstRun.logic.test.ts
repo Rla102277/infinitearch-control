@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isFirstRunHomePath,
   isFirstRunWorkspaceProvenanceAuthoritative,
   isFreshFirstRunWorkspace,
   resolveFirstRunDecision,
@@ -148,5 +149,15 @@ describe("isFreshFirstRunWorkspace", () => {
         threads: [bootstrapThread],
       }),
     ).toBe(false);
+  });
+});
+
+describe("isFirstRunHomePath", () => {
+  it("opens setup from the root and the Factory home only", () => {
+    expect(isFirstRunHomePath("/")).toBe(true);
+    expect(isFirstRunHomePath("/factory")).toBe(true);
+    expect(isFirstRunHomePath("/factory/")).toBe(true);
+    expect(isFirstRunHomePath("/settings/general")).toBe(false);
+    expect(isFirstRunHomePath("/welcome")).toBe(false);
   });
 });

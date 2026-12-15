@@ -16,26 +16,26 @@ const escapeHtml = (value: string) =>
 
 const styles = `
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --text: light-dark(#18181b, #f5f5f5);
-  --muted: light-dark(#62626b, #a3a3a3);
-  --border: light-dark(#d4d4d8, #393939);
-  --accent: light-dark(oklch(0.488 0.217 264), oklch(0.571 0.21 264));
-  --warning: light-dark(#92400e, #fbbf24);
+  --text: #15201a;
+  --muted: #55605a;
+  --border: #d8cfbb;
+  --accent: #7a5f18;
+  --warning: #7a5f18;
 }
 * { box-sizing: border-box; }
 body, h1, p { margin: 0; }
-body { color: var(--text); background: light-dark(#fdfdfd, #101010); }
+body { color: var(--text); background: #f2ede3; }
 h1 { font-size: 18px; font-weight: 600; }
 input, button {
   height: 34px; border: 1px solid var(--border); border-radius: 8px;
-  background: light-dark(white, #1c1c1c); color: inherit; font: inherit;
+  background: #f8f4ec; color: inherit; font: inherit;
   box-shadow: 0 1px 2px #0000000a;
 }
 button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-button:hover { background: light-dark(#f4f4f5, #292929); }
+button:hover { background: #eae3d4; }
 .primary { background: var(--accent); color: white; border-color: transparent; box-shadow: inset 0 1px #ffffff29, 0 1px 2px #0001; }
 .primary:hover { background: color-mix(in srgb, var(--accent) 90%, white); }
 button:active { box-shadow: inset 0 1px 3px #0002; }
@@ -57,18 +57,18 @@ label, strong { font-weight: 600; }
 code { color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 input { flex: 1; min-width: 0; padding: 0 10px; font-family: var(--mono); }
-.error { margin-top: 6px; color: light-dark(#b91c1c, #fca5a5); }
-input[aria-invalid="true"] { --accent: light-dark(#dc2626, #f87171); border-color: var(--accent); }
+.error { margin-top: 6px; color: #b91c1c; }
+input[aria-invalid="true"] { --accent: #dc2626; border-color: var(--accent); }
 input::placeholder { color: var(--muted); }
 input:focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
 button svg, footer a { color: var(--muted); }
 aside {
   display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 12px 14px;
   border: 1px solid #f59e0b45; border-radius: 12px;
-  background: light-dark(#f59e0b0f, #f59e0b17); color: var(--warning);
+  background: #f59e0b0f; color: var(--warning);
 }
 aside svg { margin-top: 1px; }
-aside p { margin-top: 4px; color: light-dark(#75451a, #e6bf80); }
+aside p { margin-top: 4px; color: #75451a; }
 aside a { white-space: nowrap; }
 footer { flex-wrap: wrap; justify-content: end; row-gap: 14px; }
 footer a { gap: 6px; margin-right: auto; text-decoration: none; }
@@ -132,7 +132,7 @@ main { width: min(100%, 480px); padding: 24px; }
 p { margin: 6px 0 16px; color: var(--muted); font-size: 14px; }
 code {
   display: block; padding: 10px 12px; border-radius: 8px; overflow-wrap: anywhere;
-  font: 12px/1.5 var(--mono); color: var(--muted); background: light-dark(#f4f4f5, #1c1c1c);
+  font: 12px/1.5 var(--mono); color: var(--muted); background: #f4f4f5;
 }
 .actions { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
 button { white-space: normal; height: auto; min-height: 34px; padding-block: 6px; }
