@@ -223,8 +223,18 @@ const Mac = Schema.Struct({
   installDone: Schema.Boolean,
   crewsSignedIn: Schema.Array(Text),
   orcaVersion: NullOr(Text),
-  /** Milliseconds between the Mac publishing and this Mac reading it. Only on another Mac's entry. */
-  ageMs: optionalKey(Count),
+});
+
+/** Another Mac's last snapshot. A fact the snapshot did not report is null, never false or empty. */
+const OtherMac = Schema.Struct({
+  label: Text,
+  snapshotAt: NullOr(Instant),
+  /** Milliseconds from publishing to this Mac reading it, so no clock but one is compared. */
+  ageMs: NullOr(Count),
+  kitCommit: NullOr(Text),
+  installDone: NullOr(Schema.Boolean),
+  crewsSignedIn: NullOr(Schema.Array(Text)),
+  orcaVersion: NullOr(Text),
 });
 
 const FactoryStatus = Schema.Struct({
@@ -260,7 +270,12 @@ const FactoryStatus = Schema.Struct({
   specs: optionalKey(Schema.Array(Spec)),
   macs: optionalKey(Schema.Array(Mac)),
   /** The other Macs' last published snapshots, read-only. */
-  otherMacs: optionalKey(Schema.Array(Mac)),
+  otherMacs: optionalKey(Schema.Array(OtherMac)),
+  /** Snapshots cut to keep the document small, and files on the branch this Mac does not list. */
+  otherMacsOmitted: optionalKey(Count),
+  otherMacsUnlisted: optionalKey(Count),
+  /** Reads in a row that failed, which lengthens the wait before the next one. */
+  otherMacsFailures: optionalKey(Count),
   /** When the other Macs were last read from GitHub, and whether it worked. */
   otherMacsSource: optionalKey(SourceHealth),
 });
