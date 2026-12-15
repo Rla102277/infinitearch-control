@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
-import { foremanSendAction, saveSpecAction } from "../actions";
+import { useForemanSendAction, useSaveSpecAction, type FactoryAction } from "../actions";
 import { Section } from "../almanac/Section";
 import {
   EMPTY_SPEC_DRAFT,
@@ -30,7 +30,7 @@ import {
 } from "./spec/specDraft";
 import type { PanelProps } from "./types";
 
-const SEND_PREFIX = "Plan it, don't build until I say build.";
+export const SEND_PREFIX = "Plan it, don't build until I say build.";
 
 function updateDraftField(
   project: string,
@@ -43,15 +43,33 @@ function updateDraftField(
   return next;
 }
 
+type SendInput = { readonly project: string; readonly text: string };
+
 export function SpecChatPanel({ status }: PanelProps) {
+  return (
+    <SpecChatView
+      status={status}
+      saveAction={useSaveSpecAction()}
+      sendAction={useForemanSendAction()}
+    />
+  );
+}
+
+export function SpecChatView({
+  status,
+  saveAction,
+  sendAction,
+}: {
+  readonly status: PanelProps["status"];
+  readonly saveAction: FactoryAction<SendInput>;
+  readonly sendAction: FactoryAction<SendInput>;
+}) {
   const gt = useGT();
   const projects = status.projects;
   const [project, setProject] = useState(projects[0]?.key ?? "");
   const [draft, setDraft] = useState(() => loadSpecDraft(projects[0]?.key ?? ""));
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const saveAction = saveSpecAction();
-  const sendAction = foremanSendAction();
 
   const selectProject = (nextProject: string) => {
     setProject(nextProject);
@@ -87,10 +105,7 @@ export function SpecChatPanel({ status }: PanelProps) {
     setNotice(result.ok ? gt`Sent to Foreman` : gt`Could not send to Foreman`);
   };
 
-  const hasDraft =
-    formatSpecDraft(draft)
-      .replace(/Goal|Who it's for|In scope|Out of scope|Acceptance checks|Risks|\n/g, "")
-      .trim() !== "";
+  const hasDraft = Object.values(draft).some((value) => value.trim() !== "");
 
   return (
     <Section id="spec-chat" label={<T>Spec chat</T>}>
