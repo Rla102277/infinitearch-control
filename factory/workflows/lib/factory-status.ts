@@ -16,6 +16,7 @@ const MERGED_FOR_MS = 14 * DAY_MS;
 /** How long an open worker may go without an update before it counts as stalled. */
 const STALLED_AFTER_MS = 30 * 60_000;
 const MAX_PROJECTS = 12;
+const MAX_MACS = 3;
 const MAX_MESSAGE = 280;
 
 const ERROR_CATEGORIES = [
@@ -439,7 +440,13 @@ const assemble = (input: StatusInput) => {
         ? (unread?.source ?? { ok: true, at: now, errorCategory: null })
         : health(input.projects, now),
     },
-    omitted: { agents: 0, workers: 0, runs: 0, pullRequests: 0 },
+    omitted: {
+      agents: 0,
+      workers: 0,
+      runs: 0,
+      pullRequests: 0,
+      macs: Math.max(0, (input.macs?.length ?? 0) - MAX_MACS),
+    },
     agents,
     workers,
     runs: rowsOf(input.runs).map(runRow),
@@ -449,7 +456,7 @@ const assemble = (input: StatusInput) => {
         input.crews.from === "probe" ? crewRow(row, input.crews.source.at) : keptCrewRow(row),
       ),
     projects,
-    ...(input.macs === undefined ? {} : { macs: input.macs }),
+    ...(input.macs === undefined ? {} : { macs: input.macs.slice(0, MAX_MACS) }),
   };
 };
 
@@ -459,6 +466,9 @@ const fit = (status: ReturnType<typeof assemble>) => {
     { name: "agents" as const, rows: status.agents as Array<unknown> },
     { name: "workers" as const, rows: status.workers as Array<unknown> },
     { name: "runs" as const, rows: status.runs as Array<unknown> },
+    ...(status.macs === undefined
+      ? []
+      : [{ name: "macs" as const, rows: status.macs as Array<unknown> }]),
     ...status.projects.map((project) => ({
       name: "pullRequests" as const,
       rows: project.pullRequests as Array<unknown>,
