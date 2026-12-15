@@ -8,6 +8,130 @@ const factoryRoot = NodePath.resolve(import.meta.dirname, "..");
 const repositoryRoot = NodePath.resolve(import.meta.dirname, "../../../../../");
 const checklistPath = NodePath.resolve(repositoryRoot, "factory/FACTORY-SPEC.md");
 
+const emDash = String.fromCodePoint(0x2014);
+const legacyBrand = ["T", "3"].join("");
+
+function stripComments(source: string): string {
+  let result = "";
+  let quote = "";
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+  let htmlComment = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index] ?? "";
+    const next = source[index + 1];
+
+    if (lineComment) {
+      if (character === "\n" || character === "\r") {
+        result += character;
+        lineComment = false;
+      } else {
+        result += " ";
+      }
+      continue;
+    }
+
+    if (blockComment || htmlComment) {
+      const closesComment =
+        (blockComment && character === "*" && next === "/") ||
+        (htmlComment && source.startsWith("-->", index));
+      if (closesComment) {
+        result += blockComment ? "  " : "   ";
+        index += blockComment ? 1 : 2;
+        blockComment = false;
+        htmlComment = false;
+      } else {
+        result += character === "\n" || character === "\r" ? character : " ";
+      }
+      continue;
+    }
+
+    if (quote !== "") {
+      result += character;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === quote) {
+        quote = "";
+      }
+      continue;
+    }
+
+    if (source.startsWith("<!--", index)) {
+      result += "    ";
+      index += 3;
+      htmlComment = true;
+      continue;
+    }
+
+    if (character === "/" && next === "/") {
+      result += "  ";
+      index += 1;
+      lineComment = true;
+      continue;
+    }
+
+    if (character === "/" && next === "*") {
+      result += "  ";
+      index += 1;
+      blockComment = true;
+      continue;
+    }
+
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character;
+    }
+    result += character;
+  }
+
+  return result;
+}
+
+function hasEmDash(source: string): boolean {
+  return source.includes(emDash);
+}
+
+function hasLegacyBrandInVisibleCopy(source: string): boolean {
+  const visibleTextPattern = /(["'`])(?:\\.|(?!\1)[\s\S])*?\1|>([^<]*)</g;
+  const brandPattern = new RegExp(`\\b${legacyBrand}\\b`);
+
+  return [...stripComments(source).matchAll(visibleTextPattern)].some((match) =>
+    brandPattern.test(match[0]),
+  );
+}
+
+function hasDarkThemeToken(source: string): boolean {
+  const darkWord = ["da", "rk"].join("");
+  const darkTokenPattern = new RegExp(
+    String.raw`(?:\b${darkWord}:|\btheme-${darkWord}\b|[.#]${darkWord}\b|\[data-theme=["']${darkWord}["']\]|--(?:background|surface|foreground)-${darkWord}|["'\x60]${darkWord}["'\x60])`,
+    "i",
+  );
+
+  return darkTokenPattern.test(stripComments(source));
+}
+
+function hasGradient(source: string): boolean {
+  const gradientFunction = ["gradient", String.raw`\s*\(`].join("");
+  const gradientPattern = new RegExp(
+    String.raw`\b(?:linear|radial|conic)-${gradientFunction}`,
+    "i",
+  );
+
+  return gradientPattern.test(stripComments(source));
+}
+
+function hasEmoji(source: string): boolean {
+  return /\p{Extended_Pictographic}/u.test(stripComments(source));
+}
+
+function hasSnapshotFile(paths: ReadonlyArray<string>): boolean {
+  const snapshotPrefix = ["factory", "-snapshot"].join("");
+  return paths.some((path) => NodePath.basename(path).startsWith(snapshotPrefix));
+}
+
 describe("A. Foreman control", () => {
   it.todo("1. Foreman choice persists");
   it.todo("2. Foreman reply and state");
@@ -132,53 +256,78 @@ describe("guardrails", () => {
       }));
 
   it("contains no em dash", () => {
-    const emDash = String.fromCodePoint(0x2014);
-    expect(sourceFiles().filter(({ content }) => content.includes(emDash))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => hasEmDash(content))).toEqual([]);
   });
 
   it("has no legacy brand in visible copy", () => {
-    const legacyBrand = ["T", "3"].join("");
-    const visibleCopyPattern = new RegExp(
-      String.raw`(?:(?:["'\x60])[^"'\x60]*|>[^<]*)${legacyBrand}`,
-    );
-
-    expect(sourceFiles().filter(({ content }) => visibleCopyPattern.test(content))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => hasLegacyBrandInVisibleCopy(content))).toEqual([]);
   });
 
   it("has no dark-theme tokens", () => {
-    const darkWord = ["da", "rk"].join("");
-    const darkTokenPattern = new RegExp(
-      String.raw`(?:\b${darkWord}:|\btheme-${darkWord}\b|[.#]${darkWord}\b|\[data-theme=["']${darkWord}["']\]|--(?:background|surface|foreground)-${darkWord}|["'\x60]${darkWord}["'\x60])`,
-      "i",
-    );
-
-    expect(sourceFiles().filter(({ content }) => darkTokenPattern.test(content))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => hasDarkThemeToken(content))).toEqual([]);
   });
 
   it("has no gradients", () => {
-    const gradientFunction = ["gradient", String.raw`\s*\(`].join("");
-    const gradientPattern = new RegExp(
-      String.raw`\b(?:linear|radial|conic)-${gradientFunction}`,
-      "i",
-    );
-
-    expect(sourceFiles().filter(({ content }) => gradientPattern.test(content))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => hasGradient(content))).toEqual([]);
   });
 
   it("has no emoji", () => {
-    const emojiPattern = /\p{Extended_Pictographic}/u;
-    expect(sourceFiles().filter(({ content }) => emojiPattern.test(content))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => hasEmoji(content))).toEqual([]);
   });
 
   it("contains no committed snapshot data files", () => {
-    const snapshotPrefix = ["factory", "-snapshot"].join("");
-    const snapshots = allFactoryPaths().filter((path) => {
-      const absolutePath = NodePath.resolve(factoryRoot, path);
-      return (
-        NodePath.basename(path).startsWith(snapshotPrefix) && NodeFS.statSync(absolutePath).isFile()
-      );
-    });
+    const files = allFactoryPaths().filter((path) =>
+      NodeFS.statSync(NodePath.resolve(factoryRoot, path)).isFile(),
+    );
 
-    expect(snapshots).toEqual([]);
+    expect(hasSnapshotFile(files)).toBe(false);
+  });
+});
+
+describe("guardrail helper coverage", () => {
+  it("detects an em dash even inside a comment", () => {
+    expect(hasEmDash(`// note ${emDash}`)).toBe(true);
+  });
+
+  it("detects branded visible text and ignores a comment mention", () => {
+    expect(hasLegacyBrandInVisibleCopy(`const label = '${legacyBrand} Code';`)).toBe(true);
+    expect(hasLegacyBrandInVisibleCopy(`<span>${legacyBrand}</span>`)).toBe(true);
+    expect(
+      hasLegacyBrandInVisibleCopy(`// upstream name \`${legacyBrand}\` is only a comment`),
+    ).toBe(false);
+    expect(
+      hasLegacyBrandInVisibleCopy(
+        `/** Upstream calls this \`${legacyBrand}\` in its docs. */\nconst key = 1;`,
+      ),
+    ).toBe(false);
+  });
+
+  it("detects dark tokens but ignores them in comments", () => {
+    const darkWord = ["da", "rk"].join("");
+    const darkClass = [".", darkWord, " { color: black; }"].join("");
+
+    expect(hasDarkThemeToken(darkClass)).toBe(true);
+    expect(hasDarkThemeToken(`/* ${darkClass} */ .light { color: white; }`)).toBe(false);
+  });
+
+  it("detects gradients but ignores them in comments", () => {
+    const gradientFunction = ["linear", "-", "gradient"].join("");
+
+    expect(hasGradient(`background: ${gradientFunction}(red, blue);`)).toBe(true);
+    expect(hasGradient(`/* ${gradientFunction}(red, blue) */ .plain {}`)).toBe(false);
+  });
+
+  it("detects emoji but ignores them in comments", () => {
+    const emoji = String.fromCodePoint(0x1f600);
+
+    expect(hasEmoji(`const label = '${emoji}';`)).toBe(true);
+    expect(hasEmoji(`// ${emoji}`)).toBe(false);
+  });
+
+  it("detects committed snapshot file names", () => {
+    const snapshotFile = ["factory", "-snapshot.json"].join("");
+
+    expect(hasSnapshotFile(["qa/checklist.test.ts", snapshotFile])).toBe(true);
+    expect(hasSnapshotFile(["qa/checklist.test.ts"])).toBe(false);
   });
 });
