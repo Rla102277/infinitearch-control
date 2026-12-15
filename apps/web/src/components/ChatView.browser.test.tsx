@@ -443,13 +443,23 @@ it("a draft opened with a pull request chip starts with the caret after the chip
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  const startDraftId = DraftId.make("draft-52584-start");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), startDraftId, {
+      threadId: ThreadId.make("thread-52584-start"),
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${startDraftId}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
   });
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  // The Factory is home and hides the project list, so wait for the shell on a draft first.
+  await act(async () => {
+    await router.navigate({ to: "/factory" });
+  });
 
   // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
   const draftId = DraftId.make("draft-52584");
