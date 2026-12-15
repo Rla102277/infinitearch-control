@@ -239,6 +239,27 @@ describe("decodeFactoryStatus", () => {
 });
 
 describe("buildStatus", () => {
+  it("accepts independent parity source failures on a Mac entry", () => {
+    const mac = {
+      label: "Synthetic Mac",
+      snapshotAt: NOW,
+      kitCommit: null,
+      installDone: null,
+      installVersion: null,
+      crewsSignedIn: null,
+      orcaVersion: null,
+      errorCategories: {
+        kitCommit: "not-installed",
+        installDone: "failed",
+        installVersion: "failed",
+        crewsSignedIn: "timeout",
+        orcaVersion: "failed",
+      },
+    } as const;
+    const status = decoded(buildStatus({ ...input, macs: [mac] }));
+    expect(status.macs).toEqual([mac]);
+  });
+
   it("drops internal ids and scrubs secrets from every text it keeps", () => {
     const secret = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_");
     const status = buildStatus({

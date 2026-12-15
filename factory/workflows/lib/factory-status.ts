@@ -11,6 +11,7 @@ import { collectOtherMacs } from "./macs-wire.ts";
 import { deriveSeats } from "./seats.ts";
 import { readWorkerList, workerFlag, type WorkerRow } from "./worker-health.ts";
 import { deriveJobCrew, deriveJobProject, deriveJobRunKey, deriveJobSeat } from "./job-facts.ts";
+import { collectParity, type ParitySnapshot } from "./parity.ts";
 
 export const MAX_STATUS_BYTES = 64 * 1024;
 export const PROBE_EVERY_MS = 15 * 60_000;
@@ -443,6 +444,7 @@ export interface StatusInput {
   readonly runs: Reading<ReadonlyArray<Row>>;
   readonly crews: Crews;
   readonly pullRequests: ReadonlyMap<string, Reading<ReadonlyArray<RawPullRequest>>>;
+  readonly macs?: ReadonlyArray<ParitySnapshot>;
 }
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -520,6 +522,7 @@ const assemble = (input: StatusInput) => {
       ),
     projects,
     mergeQueue: deriveMergeQueue(openPullRequests),
+    ...(input.macs === undefined ? {} : { macs: input.macs }),
   };
 };
 
@@ -573,7 +576,7 @@ export const buildStatus = (input: StatusInput): Status => fit(assemble(input));
 // Reading the sources
 
 /** What to run. Each is one fixed program, so no source can name another. */
-export type Program = "orca" | "gh" | "probe";
+export type Program = "orca" | "gh" | "probe" | "git";
 type Output = { readonly ok: true; readonly stdout: string } | Failed;
 export type Run = (program: Program, args: ReadonlyArray<string>) => Promise<Output>;
 
@@ -588,6 +591,7 @@ const PROGRAMS: Readonly<
     paths: () => ["/usr/local/bin/orca", "/Applications/Orca.app/Contents/Resources/bin/orca"],
   },
   gh: { timeout: 20_000, paths: () => ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"] },
+  git: { timeout: 20_000, paths: () => ["/usr/bin/git"] },
   probe: {
     // The probe gives each crew 50 seconds and asks them side by side.
     timeout: 75_000,
@@ -773,6 +777,17 @@ export const collectStatus = async (options: {
     readCrews(),
     readAllPullRequests(),
   ]);
+  const parity = await collectParity({
+    label: mac,
+    now,
+    home,
+    run,
+    crews: {
+      ok: crews.source.ok,
+      errorCategory: crews.source.errorCategory,
+      rows: crews.rows,
+    },
+  });
   const base = buildStatus({
     now,
     mac,
@@ -785,6 +800,7 @@ export const collectStatus = async (options: {
     runs,
     crews,
     pullRequests,
+    macs: [parity],
   });
   // Last, and counted against the same limit, so the Macs can never push the document past it.
   const otherMacs = await collectOtherMacs({
