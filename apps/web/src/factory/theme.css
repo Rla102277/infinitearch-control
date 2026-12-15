@@ -36,4 +36,12 @@ body:has([data-factory-page])
   color: var(--color-arch-forest);
   /* Buttons color their icons through this, apart from their text. */
   --control-icon-color: var(--color-arch-forest);
+  /* The focus ring, which the app mixes to suit its own background. */
+  --contrast-ring: var(--color-arch-forest);
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-arch-forest) 8%, var(--color-arch-cream));
+    }
+  }
 }
