@@ -37,6 +37,21 @@ export type ParitySnapshot = {
 };
 
 type Reading<A> = { readonly value: A; readonly errorCategory: ErrorCategory | null };
+type CommandOutput = Awaited<ReturnType<Run>>;
+type CommandRunner = (args: ReadonlyArray<string>) => Promise<CommandOutput>;
+
+export type InstallReading = {
+  readonly done: Reading<boolean | null>;
+  readonly version: Reading<string | null>;
+};
+
+export type InstallFileSystem = {
+  readonly access: (path: string) => Promise<void>;
+  readonly stat: (path: string) => Promise<{ readonly size: number }>;
+  readonly readFile: (path: string, encoding: "utf8") => Promise<string>;
+};
+
+export type InstallReader = () => Promise<InstallReading>;
 
 export const parseKitCommit = (stdout: string): string | null => {
   const commit = stdout.trim();
@@ -58,13 +73,12 @@ export const parseInstallVersion = (plist: string): string | null => {
 };
 
 const readCommand = async <A>(
-  run: Run,
-  program: "git" | "orca",
+  run: CommandRunner,
   args: ReadonlyArray<string>,
   parse: (stdout: string) => A | null,
 ): Promise<Reading<A | null>> => {
   try {
-    const output = await run(program, args);
+    const output = await run(args);
     if (!output.ok) return { value: null, errorCategory: output.errorCategory };
     const value = parse(output.stdout);
     return value === null
@@ -75,12 +89,17 @@ const readCommand = async <A>(
   }
 };
 
-const readInstall = async (): Promise<{
-  readonly done: Reading<boolean | null>;
-  readonly version: Reading<string | null>;
-}> => {
+export const readInstall = async (
+  files: InstallFileSystem = {
+    access: async (path) => {
+      await NodeFSP.access(path);
+    },
+    stat: async (path) => NodeFSP.stat(path),
+    readFile: (path, encoding) => NodeFSP.readFile(path, encoding),
+  },
+): Promise<InstallReading> => {
   try {
-    await NodeFSP.access(INSTALL_APP);
+    await files.access(INSTALL_APP);
   } catch (error) {
     const category =
       (error as NodeJS.ErrnoException).code === "ENOENT" ? "not-installed" : "failed";
@@ -95,13 +114,13 @@ const readInstall = async (): Promise<{
 
   const plistPath = NodePath.join(INSTALL_APP, "Contents", "Info.plist");
   try {
-    if ((await NodeFSP.stat(plistPath)).size > MAX_PLIST_BYTES) {
+    if ((await files.stat(plistPath)).size > MAX_PLIST_BYTES) {
       return {
         done: { value: true, errorCategory: null },
         version: { value: null, errorCategory: "too-large" },
       };
     }
-    const plist = await NodeFSP.readFile(plistPath, "utf8");
+    const plist = await files.readFile(plistPath, "utf8");
     if (Buffer.byteLength(plist, "utf8") > MAX_PLIST_BYTES) {
       return {
         done: { value: true, errorCategory: null },
@@ -141,13 +160,14 @@ export const collectParity = async (options: {
   readonly label: string;
   readonly now: number;
   readonly home: string;
-  readonly run: Run;
+  readonly runGit: CommandRunner;
+  readonly runOrca: CommandRunner;
+  readonly installReader: InstallReader;
   readonly crews: CrewReading;
 }): Promise<ParitySnapshot> => {
   const [kit, install, crews, orca] = await Promise.all([
     readCommand(
-      options.run,
-      "git",
+      options.runGit,
       [
         "-c",
         "core.fsmonitor=false",
@@ -160,7 +180,10 @@ export const collectParity = async (options: {
       ],
       parseKitCommit,
     ),
-    readInstall(),
+    options.installReader().catch(() => ({
+      done: { value: null, errorCategory: "failed" as const },
+      version: { value: null, errorCategory: "failed" as const },
+    })),
     Promise.resolve(
       options.crews.ok
         ? { value: crewNames(options.crews.rows), errorCategory: null }
@@ -169,7 +192,7 @@ export const collectParity = async (options: {
             errorCategory: options.crews.errorCategory ?? "failed",
           },
     ),
-    readCommand(options.run, "orca", ["--version"], parseOrcaVersion),
+    readCommand(options.runOrca, ["--version"], parseOrcaVersion),
   ]);
   return {
     label: scrub(options.label, 40) || "This Mac",

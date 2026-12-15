@@ -6,8 +6,22 @@ import {
   parseInstallVersion,
   parseKitCommit,
   parseOrcaVersion,
+  readInstall,
+  type InstallReader,
   type ParitySnapshot,
 } from "./parity.ts";
+import { collectStatus } from "./factory-status.ts";
+
+const installed: InstallReader = async () => ({
+  done: { value: true, errorCategory: null },
+  version: { value: "1.2.3", errorCategory: null },
+});
+
+const noCrews = {
+  ok: true,
+  errorCategory: null,
+  rows: [],
+} as const;
 
 const local = (extra: Partial<ParitySnapshot> = {}): ParitySnapshot => ({
   label: "Synthetic Local",
@@ -61,7 +75,9 @@ describe("collectParity", () => {
       label: "Synthetic Mac",
       now: 1_800_000_000_000,
       home: "/synthetic/home",
-      run: async () => ({ ok: false, errorCategory: "failed" }),
+      runGit: async () => ({ ok: false, errorCategory: "failed" }),
+      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
+      installReader: installed,
       crews: {
         ok: true,
         errorCategory: null,
@@ -87,12 +103,12 @@ describe("collectParity", () => {
       label: "Synthetic Mac",
       now: 1_800_000_000_000,
       home: "/synthetic/home",
-      run: async (program, args) => {
-        if (program === "git") gitArgs = args;
-        return program === "git"
-          ? { ok: false, errorCategory: "not-installed" }
-          : { ok: false, errorCategory: "failed" };
+      runGit: async (args) => {
+        gitArgs = args;
+        return { ok: false, errorCategory: "not-installed" };
       },
+      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
+      installReader: installed,
       crews: {
         ok: true,
         errorCategory: null,
@@ -119,6 +135,103 @@ describe("collectParity", () => {
       "--short",
       "HEAD",
     ]);
+  });
+
+  it("uses a synthetic install reader without reading the local Applications folder", async () => {
+    let installReads = 0;
+    await collectParity({
+      label: "Synthetic Mac",
+      now: 1_800_000_000_000,
+      home: "/synthetic/home",
+      runGit: async () => ({ ok: false, errorCategory: "failed" }),
+      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
+      installReader: async () => {
+        installReads += 1;
+        return installed();
+      },
+      crews: noCrews,
+    });
+
+    expect(installReads).toBe(1);
+  });
+});
+
+describe("readInstall", () => {
+  it("does not read an Info.plist whose reported size exceeds 256 KB", async () => {
+    let reads = 0;
+    const result = await readInstall({
+      access: async () => {},
+      stat: async () => ({ size: 256 * 1024 + 1 }),
+      readFile: async () => {
+        reads += 1;
+        return "<plist></plist>";
+      },
+    });
+
+    expect(reads).toBe(0);
+    expect(result).toEqual({
+      done: { value: true, errorCategory: null },
+      version: { value: null, errorCategory: "too-large" },
+    });
+  });
+
+  it("rejects an Info.plist that exceeds 256 KB after reading", async () => {
+    const result = await readInstall({
+      access: async () => {},
+      stat: async () => ({ size: 1 }),
+      readFile: async () => "x".repeat(256 * 1024 + 1),
+    });
+
+    expect(result).toEqual({
+      done: { value: true, errorCategory: null },
+      version: { value: null, errorCategory: "too-large" },
+    });
+  });
+});
+
+describe("collectStatus", () => {
+  it("registers this Mac and isolates a failed parity field", async () => {
+    const status = await collectStatus({
+      home: "/synthetic/home",
+      now: 1_800_000_000_000,
+      previous: null,
+      probeDue: false,
+      installReader: installed,
+      run: async (program, args) => {
+        if (program === "git") return { ok: false, errorCategory: "not-installed" };
+        if (program === "orca" && args[0] === "--version") {
+          return { ok: true, stdout: "orca 2.4.1" };
+        }
+        if (program === "orca" && args[0] === "agent") {
+          return { ok: true, stdout: '{"result":{"agents":[]}}' };
+        }
+        if (program === "orca" && args[0] === "orchestration" && args[1] === "worker-list") {
+          return { ok: true, stdout: '{"result":{"workers":[]}}' };
+        }
+        if (program === "orca" && args[0] === "worktree") {
+          return { ok: true, stdout: '{"result":{"worktrees":[]}}' };
+        }
+        if (program === "orca" && args[0] === "orchestration") {
+          return { ok: true, stdout: '{"result":{"runs":[]}}' };
+        }
+        return { ok: false, errorCategory: "not-installed" };
+      },
+    });
+
+    expect(status.macs).toHaveLength(1);
+    expect(status.macs?.[0]).toMatchObject({
+      label: "This Mac",
+      kitCommit: null,
+      installDone: true,
+      installVersion: "1.2.3",
+      orcaVersion: "2.4.1",
+      errorCategories: {
+        kitCommit: "not-installed",
+        installDone: null,
+        installVersion: null,
+        orcaVersion: null,
+      },
+    });
   });
 });
 

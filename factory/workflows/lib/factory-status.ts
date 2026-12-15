@@ -6,7 +6,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { collectParity, type ParitySnapshot } from "./parity.ts";
+import { collectParity, readInstall, type InstallReader, type ParitySnapshot } from "./parity.ts";
 
 export const MAX_STATUS_BYTES = 64 * 1024;
 export const PROBE_EVERY_MS = 15 * 60_000;
@@ -650,6 +650,7 @@ export const collectStatus = async (options: {
   readonly previous: unknown;
   readonly probeDue: boolean;
   readonly run: Run;
+  readonly installReader?: InstallReader;
 }): Promise<Status> => {
   const { home, now, previous, probeDue, run } = options;
   const config = await readConfig(home);
@@ -690,7 +691,9 @@ export const collectStatus = async (options: {
     label: config.ok ? config.value.mac : "This Mac",
     now,
     home,
-    run,
+    runGit: (args) => run("git", args),
+    runOrca: (args) => run("orca", args),
+    installReader: options.installReader ?? readInstall,
     crews: {
       ok: crews.source.ok,
       errorCategory: crews.source.errorCategory,
