@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -107,4 +108,14 @@ it.effect("surfaces a workflow store read failure that is not a missing table", 
     }),
     true,
   ),
+);
+
+it.effect("does not treat a mixed interruption and missing-table cause as missing", () =>
+  Effect.sync(() => {
+    const mixed = Cause.combine(Cause.die(new Error("no such table: workflow_store")))(
+      Cause.interrupt(),
+    );
+    assert.isTrue(Cause.hasInterrupts(mixed));
+    assert.isFalse(FactoryStatus.isMissingWorkflowStore(mixed));
+  }),
 );

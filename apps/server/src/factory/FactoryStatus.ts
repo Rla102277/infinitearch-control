@@ -14,8 +14,8 @@ export class FactoryStatus extends Context.Service<
 
 const MAX_STATUS_BYTES = 64 * 1024;
 
-const isMissingWorkflowStore = (cause: Cause.Cause<unknown>): boolean => {
-  if (Cause.hasInterruptsOnly(cause)) return false;
+export const isMissingWorkflowStore = (cause: Cause.Cause<unknown>): boolean => {
+  if (Cause.hasInterrupts(cause)) return false;
   const squashed = Cause.squash(cause);
   const seen = new Set<unknown>();
   const stack: Array<unknown> = [squashed];
