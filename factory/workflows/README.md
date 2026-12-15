@@ -21,9 +21,9 @@ Mac whose factory it describes.
 2. Copy the workflow and its helper folder:
 
    ```sh
-   mkdir -p ~/.t3/workflows/lib
-   cp factory/workflows/lib/factory-status.ts ~/.t3/workflows/lib/
-   cp factory/workflows/factory-status.ts ~/.t3/workflows/
+   mkdir -p ~/.infinitearch-factory/workflows/lib
+   cp factory/workflows/lib/factory-status.ts ~/.infinitearch-factory/workflows/lib/
+   cp factory/workflows/factory-status.ts ~/.infinitearch-factory/workflows/
    ```
 
 3. Turn on **Settings > Labs > Workflows**.
@@ -66,11 +66,12 @@ every 5 minutes, writes only when the stored document is newer than the last one
 1. Name this Mac with a label of `a-z`, `0-9` and `-`, up to 24 characters, in
    `~/.infinitearch/factory/mac.json` as `{ "label": "mbp" }`. Without that file the `mac` of
    `projects.json` is used when it fits the same rule. With neither, nothing is published.
-2. Copy the files next to the first workflow, which `factory-publish.ts` needs for its helpers:
+2. Copy the workflow and its helpers. The helpers go in `lib/` beside it, because the workflow imports
+   them as `./lib/...`. `lib/factory-status.ts` must be there too, so install the first workflow first:
 
    ```sh
-   cp factory/workflows/lib/publish.ts factory/workflows/lib/other-macs.ts ~/.t3/workflows/lib/
-   cp factory/workflows/factory-publish.ts ~/.t3/workflows/
+   cp factory/workflows/lib/publish.ts factory/workflows/lib/other-macs.ts ~/.infinitearch-factory/workflows/lib/
+   cp factory/workflows/factory-publish.ts ~/.infinitearch-factory/workflows/
    ```
 
 The Mac's existing `gh` sign-in does the writing. If `gh` needs a sign-in (exit 4), the run ends

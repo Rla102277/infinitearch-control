@@ -91,8 +91,13 @@ const fakeGh = (options: {
   raw?: Record<string, string>;
 }) => {
   const calls: Array<Call> = [];
+  const requests: Array<Record<string, string>> = [];
   const run: Run = async (program, args) => {
     calls.push([program, ...args]);
+    const input = args[args.indexOf("--input") + 1];
+    if (args.includes("--input") && input !== undefined) {
+      requests.push(JSON.parse(NodeFS.readFileSync(input, "utf8")));
+    }
     if (options.exit !== undefined) return { ok: false, errorCategory: options.exit };
     const path = args.find((arg) => arg.startsWith("repos/")) ?? "";
     const verb = args.includes("PUT") ? "PUT" : args.includes("POST") ? "POST" : "GET";
@@ -118,31 +123,34 @@ const fakeGh = (options: {
     }
     return { ok: true, stdout: "" };
   };
-  return { run, calls };
+  return { run, calls, requests };
 };
 
-const publish = (run: Run, doc: unknown = stored(), lastPublishedAt = 0) =>
-  publishSnapshot({ run, label: "mbp", stored: doc, lastPublishedAt });
+const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-publish-"));
+const publish = (run: Run, doc: unknown = stored(), lastPublishedAt = 0, now = NOW) =>
+  publishSnapshot({ run, label: "mbp", stored: doc, lastPublishedAt, now, folder });
 const put = (calls: ReadonlyArray<Call>) => calls.find((call) => call.includes("PUT"));
-const sentBody = (call: Call | undefined) => {
-  const content = call?.find((arg) => arg.startsWith("content="))?.slice(8) ?? "";
-  return Buffer.from(content, "base64").toString("utf8");
-};
+const sentBody = (requests: ReadonlyArray<Record<string, string>>) =>
+  Buffer.from(requests[0]?.content ?? "", "base64").toString("utf8");
 
 describe("publishSnapshot", () => {
   it("updates an existing file with its sha", async () => {
-    const { run, calls } = fakeGh({ files: [{ name: "mbp.json", sha: "b".repeat(40) }] });
-    expect(await publish(run)).toEqual({ published: true, created: false });
-    const call = put(calls)!;
-    expect(call).toContain(`sha=${"b".repeat(40)}`);
-    expect(call).toContain("repos/Rla102277/ArchambaultAi/contents/mbp.json");
-    expect(call).toContain(`branch=${STATUS_BRANCH}`);
+    const { run, calls, requests } = fakeGh({
+      files: [{ name: "mbp.json", sha: "b".repeat(40) }],
+    });
+    expect(await publish(run)).toEqual({ published: true, created: false, capturedAt: NOW });
+    expect(put(calls)).toContain("repos/Rla102277/ArchambaultAi/contents/mbp.json");
+    expect(requests[0]).toMatchObject({ sha: "b".repeat(40), branch: STATUS_BRANCH });
+    // The document travels in a file, never in arguments another account can list.
+    expect(calls.flat().some((arg) => arg.includes(requests[0]!.content!))).toBe(false);
+    expect(calls.flat().some((arg) => arg.startsWith("content="))).toBe(false);
+    expect(NodeFS.readdirSync(folder)).toEqual([]);
   });
 
   it("creates the file, and the branch when it is absent", async () => {
-    const { run, calls } = fakeGh({ branch: false });
-    expect(await publish(run)).toEqual({ published: true, created: true });
-    expect(put(calls)!.some((arg) => arg.startsWith("sha="))).toBe(false);
+    const { run, calls, requests } = fakeGh({ branch: false });
+    expect(await publish(run)).toEqual({ published: true, created: true, capturedAt: NOW });
+    expect(requests[0]).not.toHaveProperty("sha");
     const post = calls.find((call) => call.includes("POST"))!;
     expect(post).toContain(`ref=refs/heads/${STATUS_BRANCH}`);
     expect(post).toContain(`sha=${SHA}`);
@@ -191,12 +199,40 @@ describe("publishSnapshot", () => {
     expect(calls).toEqual([]);
   });
 
-  it("sends no token, message text or link, and leaks nothing in the result", async () => {
+  it("refuses a capturedAt far in the future and reports the checked time", async () => {
     const { run, calls } = fakeGh({});
+    const future = stored({ capturedAt: NOW + 10 * 60_000 });
+    expect(await publish(run, future)).toEqual({ published: false, reason: "invalid" });
+    expect(calls).toEqual([]);
+    expect(await publish(run, stored({ capturedAt: NOW + 60_000 }))).toMatchObject({
+      published: true,
+      capturedAt: NOW + 60_000,
+    });
+  });
+
+  it("counts the size limit in bytes", async () => {
+    const { run, calls } = fakeGh({});
+    // 100,000 characters of 3 bytes each is over 256 KB, though under it as a count of characters.
+    expect(await publish(run, "\u20ac".repeat(100_000))).toEqual({
+      published: false,
+      reason: "too-large",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a default branch name with dots that climb", async () => {
+    const run: Run = async (_program, args) => {
+      if (args.some((arg) => arg.includes("matching-refs"))) return { ok: true, stdout: "[]" };
+      return { ok: true, stdout: "a/../b\n" };
+    };
+    expect(await publish(run)).toEqual({ published: false, reason: "bad-output" });
+  });
+
+  it("sends no token, message text or link, and leaks nothing in the result", async () => {
+    const { run, calls, requests } = fakeGh({});
     const result = await publish(run);
-    const everything = JSON.stringify([calls, result]) + sentBody(put(calls));
-    expect(everything).not.toContain(TOKEN);
-    const body = sentBody(put(calls));
+    const body = sentBody(requests);
+    expect(JSON.stringify([calls, result]) + body).not.toContain(TOKEN);
     expect(body).not.toContain("secret chatter");
     expect(body).not.toContain("worker words");
     expect(body).not.toContain("example.com");
@@ -206,6 +242,29 @@ describe("publishSnapshot", () => {
 });
 
 describe("snapshot", () => {
+  it("keeps only fixed words and day patterns", () => {
+    const messy = stored({
+      crews: [
+        { id: "c", name: "C", state: "<script>", checkedAt: NOW, resetsAt: null },
+        { id: "d", name: "D", state: "capped", checkedAt: NOW, resetsAt: null },
+      ],
+      needsYou: [{ kind: "free text", title: "t", project: null, since: NOW }],
+      sources: { agents: { ok: false, at: NOW, errorCategory: "anything at all" } },
+    });
+    const snapshot = toSnapshot(messy, "mbp")!;
+    expect(snapshot.crews.map((crew) => crew.state)).toEqual(["capped"]);
+    expect(snapshot.needsYou).toEqual([]);
+    expect(snapshot.sources.agents!.errorCategory).toBeNull();
+    const days = stored();
+    (days.projects[0] as { mergesByDay: unknown }).mergesByDay = [
+      { day: "yesterday", count: 1 },
+      { day: "2026-12-14", count: 2 },
+    ];
+    expect(toSnapshot(days, "mbp")!.projects[0]!.mergesByDay).toEqual([
+      { day: "2026-12-14", count: 2 },
+    ]);
+  });
+
   it("fits the contract's Mac and keeps counts and gates", () => {
     const snapshot = toSnapshot(stored(), "mbp")!;
     expect(snapshot.counts.agents.working).toBe(1);
@@ -236,7 +295,7 @@ describe("readMacLabel", () => {
     expect(await readMacLabel(home)).toBe("mini-2");
     NodeFS.writeFileSync(
       NodePath.join(folder, "mac.json"),
-      JSON.stringify({ label: "Randys-MBP.local" }),
+      JSON.stringify({ label: "Example-MBP.local" }),
     );
     expect(await readMacLabel(home)).toBe("mini-2");
     NodeFS.writeFileSync(NodePath.join(folder, "mac.json"), JSON.stringify({ label: "mbp" }));
@@ -267,6 +326,69 @@ describe("readOtherMacs", () => {
     expect(calls.flat().some((arg) => arg.includes("mbp.json?ref"))).toBe(false);
   });
 
+  it("rebuilds an untrusted file from known keys and survives hostile ones", () => {
+    const good = JSON.parse(published("mini", NOW - 1_000));
+    const hostile = {
+      ...good,
+      extra: { deep: "x" },
+      counts: { ...good.counts, agents: { working: "many", sneaky: 5 } },
+      crews: [{ id: TOKEN, name: 7, state: "weird" }],
+      needsYou: [{ kind: "decision", title: `t ${TOKEN}`, project: 3, since: -4, url: "x" }],
+      projects: "nope",
+    };
+    const read = parseOtherMac("mini.json", JSON.stringify(hostile), NOW)!;
+    const snapshot = read.snapshot as unknown as Record<string, unknown>;
+    expect(snapshot).not.toHaveProperty("extra");
+    expect(Object.keys(read).sort()).toEqual(["ageMs", "mac", "snapshot"]);
+    expect(Object.keys(read.mac).sort()).toEqual([
+      "crewsSignedIn",
+      "installDone",
+      "kitCommit",
+      "label",
+      "orcaVersion",
+      "snapshotAt",
+    ]);
+    expect(Object.keys(read.snapshot).sort()).toEqual([
+      "capturedAt",
+      "counts",
+      "crews",
+      "mac",
+      "mergeQueue",
+      "needsYou",
+      "projects",
+      "schemaVersion",
+      "sources",
+    ]);
+    expect(read.snapshot.counts.agents).not.toHaveProperty("sneaky");
+    expect(read.snapshot.counts.agents.working).toBe(0);
+    expect(read.snapshot.crews).toEqual([]);
+    expect(read.snapshot.projects).toEqual([]);
+    expect(read.snapshot.needsYou[0]).not.toHaveProperty("url");
+    expect(JSON.stringify(read)).not.toContain(TOKEN);
+  });
+
+  it("refuses wrong types and a 64 KB file of nested brackets without throwing", () => {
+    const nested = "[".repeat(60_000) + "]".repeat(60_000);
+    expect(parseOtherMac("mini.json", nested, NOW)).toBeUndefined();
+    const inside = `{"schemaVersion":1,"mac":{"label":"mini","snapshotAt":${NOW}},"capturedAt":${NOW},"needsYou":${nested.slice(0, 30_000)}${"]".repeat(30_000)}}`;
+    expect(parseOtherMac("mini.json", inside, NOW)!.snapshot.needsYou).toEqual([]);
+    expect(parseOtherMac("mini.json", '{"schemaVersion":"1"}', NOW)).toBeUndefined();
+    expect(parseOtherMac("mini.json", "[]", NOW)).toBeUndefined();
+    expect(parseOtherMac("mini.json", published("mini", NOW), NOW)!.mac.label).toBe("mini");
+  });
+
+  it("keeps the good files when one is bad", async () => {
+    const { run } = fakeGh({
+      files: [
+        { name: "a.json", sha: SHA },
+        { name: "b.json", sha: SHA },
+      ],
+      raw: { "a.json": "[".repeat(60_000), "b.json": published("b", NOW) },
+    });
+    const result = await readOtherMacs({ run, self: "mbp", now: NOW });
+    expect(result.ok && result.macs.map((entry) => entry.mac.label)).toEqual(["b"]);
+  });
+
   it("fails by category and rejects a file named for another Mac", async () => {
     expect(
       await readOtherMacs({ run: fakeGh({ exit: "needs-sign-in" }).run, self: "mbp", now: NOW }),
@@ -276,5 +398,10 @@ describe("readOtherMacs", () => {
     });
     expect(parseOtherMac("mini.json", published("studio", NOW), NOW)).toBeUndefined();
     expect(parseOtherMac("mini.json", published("mini", NOW + 5_000), NOW)!.ageMs).toBe(0);
+    expect(parseOtherMac("mini.json", published("mini", NOW + 10 * 60_000), NOW)).toBeUndefined();
+    expect(
+      parseOtherMac("mini.json", published("mini", NOW - 400 * 86_400_000), NOW),
+    ).toBeUndefined();
+    expect(parseOtherMac("mini.json", published("mini", 1.5), NOW)).toBeUndefined();
   });
 });

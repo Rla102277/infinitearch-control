@@ -1,17 +1,18 @@
 // The read side of `publish.ts`: what the other Macs published. Not wired into the status
 // workflow yet; it calls `readOtherMacs` once the Macs section needs it.
 import {
-  deepScrub,
-  isRow,
   listStatusFiles,
   MAC_LABEL,
-  type Row,
+  sanitizeSnapshot,
+  type Snapshot,
   STATUS_BRANCH,
   STATUS_REPO,
 } from "./publish.ts";
 import { type ErrorCategory, MAX_STATUS_BYTES, type Run } from "./factory-status.ts";
 
 const MAX_OTHER_MACS = 8;
+const FUTURE_SLACK_MS = 5 * 60_000;
+const MAX_AGE_MS = 365 * 24 * 60 * 60_000;
 
 /** The shape of `Mac` in `apps/web/src/factory/types.ts`. */
 export interface OtherMac {
@@ -28,46 +29,28 @@ export interface OtherMacReading {
   /** Milliseconds since the Mac published, never negative. */
   readonly ageMs: number;
   /** The published document, scrubbed again. Still data from elsewhere: a page shows, never obeys. */
-  readonly snapshot: Row;
+  readonly snapshot: Snapshot;
 }
 
-const textOrNull = (value: unknown) => (typeof value === "string" ? value : null);
-
-/** `file`'s text as a snapshot of the Mac it is named for, or `undefined`. */
+/** `file`'s text as a snapshot of the Mac it is named for, or `undefined`. Never throws. */
 export const parseOtherMac = (
   file: string,
   body: string,
   now: number,
 ): OtherMacReading | undefined => {
-  if (Buffer.byteLength(body) > MAX_STATUS_BYTES) return undefined;
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    if (Buffer.byteLength(body) > MAX_STATUS_BYTES) return undefined;
+    // Rebuilt from known keys, so nothing else in the file, however deep, is ever walked.
+    const snapshot = sanitizeSnapshot(JSON.parse(body));
+    if (snapshot === undefined || `${snapshot.mac.label}.json` !== file) return undefined;
+    const at = snapshot.mac.snapshotAt;
+    if (!Number.isSafeInteger(at) || at > now + FUTURE_SLACK_MS || at < now - MAX_AGE_MS) {
+      return undefined;
+    }
+    return { mac: snapshot.mac, ageMs: Math.max(0, now - snapshot.mac.snapshotAt), snapshot };
   } catch {
     return undefined;
   }
-  if (!isRow(parsed) || parsed.schemaVersion !== 1 || !isRow(parsed.mac)) return undefined;
-  const clean = deepScrub(parsed);
-  if (!isRow(clean) || !isRow(clean.mac)) return undefined;
-  const { label, snapshotAt, crewsSignedIn } = clean.mac;
-  if (typeof label !== "string" || !MAC_LABEL.test(label) || `${label}.json` !== file)
-    return undefined;
-  if (!Number.isInteger(snapshotAt) || Number(snapshotAt) <= 0) return undefined;
-  if (!Array.isArray(crewsSignedIn) || !crewsSignedIn.every((id) => typeof id === "string")) {
-    return undefined;
-  }
-  return {
-    mac: {
-      label,
-      snapshotAt: Number(snapshotAt),
-      kitCommit: textOrNull(clean.mac.kitCommit),
-      installDone: clean.mac.installDone === true,
-      crewsSignedIn: crewsSignedIn as ReadonlyArray<string>,
-      orcaVersion: textOrNull(clean.mac.orcaVersion),
-    },
-    ageMs: Math.max(0, now - Number(snapshotAt)),
-    snapshot: clean,
-  };
 };
 
 /**

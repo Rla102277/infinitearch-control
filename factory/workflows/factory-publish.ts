@@ -1,9 +1,11 @@
 // Publishes this Mac's status to the private `factory-status` branch. Install with
 // `factory/workflows/README.md`. One way only: it never reads another Mac's file as an order.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date-in-effect -- a workflow file runs outside the repo, with Node alone, and Clock is not among its globals.
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { runIn } from "./lib/factory-status.ts";
-import { publishSnapshot, readMacLabel } from "./lib/publish.ts";
+import { prepareSnapshot, readMacLabel, uploadSnapshot } from "./lib/publish.ts";
 
 const { workflow, step, skip, store, every, Tick } = T3;
 
@@ -21,13 +23,21 @@ const publish = Effect.gen(function* () {
   );
   const label = yield* Effect.promise(() => readMacLabel(home));
   if (label === undefined) return { published: false };
+  const now = yield* Effect.sync(() => Date.now());
+  const prepared = prepareSnapshot({ stored, label, lastPublishedAt: last, now });
+  if (!prepared.ok) return { published: false };
+  // Recorded before the upload, as the status workflow does with its probe: if saving fails the
+  // upload does not happen, and a failed upload waits for the next document instead of repeating.
+  yield* publishedAt.set(prepared.capturedAt);
   const result = yield* Effect.promise((signal) =>
-    publishSnapshot({ run: runIn(home, username, signal), label, stored, lastPublishedAt: last }),
+    uploadSnapshot({
+      run: runIn(home, username, signal),
+      label,
+      ...prepared,
+      folder: NodePath.join(home, ".infinitearch", "factory"),
+    }),
   );
-  if (!result.published) return { published: false };
-  const capturedAt = (stored as { readonly capturedAt: number }).capturedAt;
-  yield* publishedAt.set(capturedAt);
-  return { published: true };
+  return { published: result.published };
 }).pipe(Effect.catchCause(() => Effect.succeed({ published: false })));
 
 export default workflow(
