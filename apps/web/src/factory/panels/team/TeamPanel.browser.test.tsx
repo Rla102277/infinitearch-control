@@ -97,7 +97,23 @@ describe("Team panel", () => {
     await using screen = await render(
       <TeamPanel status={statusWith([], null)} now={fixture.capturedAt} />,
     );
-    await expect.element(screen.getByText("Not collected yet")).toBeInTheDocument();
+    await expect
+      .element(screen.getByText("No seats yet. Seats appear here once the team roster is saved."))
+      .toBeInTheDocument();
+  });
+
+  it("a saved roster with no seats says so, and does not read as an error", async () => {
+    await using screen = await render(
+      <TeamPanel status={statusWith([], [])} now={fixture.capturedAt} />,
+    );
+    await expect
+      .element(
+        screen.getByText(
+          "The team roster has no seats. Seats appear here once one is added to it.",
+        ),
+      )
+      .toBeInTheDocument();
+    expect(screen.container.textContent).not.toMatch(/could not be read|Not collected yet/);
   });
 
   it("checklist 16: each seat shows its crew, model, current job, and idle or busy", async () => {
