@@ -135,6 +135,86 @@ it.effect("list includes delegated threads across pages and still leaves out sub
   ),
 );
 
+it.effect("list --all-projects --subagents reads every project and keeps the subagents", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const item = (id: string, relationshipToParent: "subagent" | null) => ({
+      threadId: id,
+      projectId: "project-1",
+      title: id,
+      createdBy: "user",
+      creationSource: "web",
+      status: "idle",
+      latestRunId: null,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      parentThreadId: relationshipToParent === null ? null : "root",
+      relationshipToParent,
+      itemCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const seen: Array<Record<string, unknown>> = [];
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "list",
+      "--all-projects",
+      "--subagents",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      provideToolSession((tool, args) => {
+        if (tool !== "t3_thread_list") return Effect.die(`unexpected ${tool} call`);
+        seen.push(args);
+        return Effect.succeed({
+          structuredContent: {
+            projectId: null,
+            currentThreadId: null,
+            threads: [item("root", null), item("child", "subagent")],
+            nextCursor: null,
+            total: 2,
+          },
+        });
+      }),
+    );
+    assert.strictEqual(seen[0]?.allProjects, true);
+    assert.strictEqual(seen[0]?.projectId, undefined);
+    const listed = JSON.parse(String((yield* TestConsole.logLines).at(-1))) as Array<{
+      threadId: string;
+    }>;
+    assert.deepStrictEqual(
+      listed.map((entry) => entry.threadId),
+      ["root", "child"],
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect("list shows that a thread is waiting for an answer, not only that it is running", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

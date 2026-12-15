@@ -411,7 +411,6 @@ describe("readOtherMacs", () => {
       "installDone",
       "kitCommit",
       "label",
-      "orcaVersion",
       "snapshotAt",
     ]);
     expect(Object.keys(read.snapshot).sort()).toEqual([

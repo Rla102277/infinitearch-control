@@ -87,7 +87,7 @@ function Fact({
   );
 }
 
-/** The four parity facts. Facts a Mac did not report collapse into one line. */
+/** The three parity facts. Facts a Mac did not report collapse into one line. */
 function Parity({
   mac,
   flags,
@@ -99,8 +99,7 @@ function Parity({
   const kit = mac.kitCommit !== null;
   const install = mac.installDone !== null;
   const crews = mac.crewsSignedIn !== null;
-  const orca = mac.orcaVersion !== null;
-  const missing = [kit, install, crews, orca].filter((known) => !known).length;
+  const missing = [kit, install, crews].filter((known) => !known).length;
   return (
     <>
       {missing >= 2 ? (
@@ -128,11 +127,6 @@ function Parity({
             ) : (
               <span>{mac.crewsSignedIn.join(", ")}</span>
             )}
-          </Fact>
-        ) : null}
-        {orca || missing < 2 ? (
-          <Fact term={<T>Orca version</T>} differs={flag("orcaVersion")}>
-            {orca ? <span>{mac.orcaVersion}</span> : <NotCollected />}
           </Fact>
         ) : null}
       </dl>

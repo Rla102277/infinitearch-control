@@ -473,8 +473,7 @@
       "snapshotAt": 1765814040000,
       "kitCommit": "0000000",
       "installDone": true,
-      "crewsSignedIn": ["claude", "grok"],
-      "orcaVersion": "0.0.0"
+      "crewsSignedIn": ["claude", "grok"]
     }
   ],
   "otherMacs": [
@@ -484,7 +483,6 @@
       "kitCommit": "0000000",
       "installDone": true,
       "crewsSignedIn": ["claude", "grok"],
-      "orcaVersion": "0.0.0",
       "ageMs": 60000
     },
     {
@@ -493,7 +491,6 @@
       "kitCommit": "1111111",
       "installDone": false,
       "crewsSignedIn": ["claude"],
-      "orcaVersion": "0.0.1",
       "ageMs": 4100000
     }
   ],

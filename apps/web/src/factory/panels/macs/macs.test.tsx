@@ -75,9 +75,9 @@ describe("checklist 37: the other Macs, read only, with snapshot age", () => {
 });
 
 describe("checklist 38: parity per Mac with differences flagged", () => {
-  it("shows the four facts and flags what differs", () => {
+  it("shows the three facts and flags what differs", () => {
     const out = html(base());
-    for (const word of ["Kit commit", "Install", "Crews signed in", "Orca version"]) {
+    for (const word of ["Kit commit", "Install", "Crews signed in"]) {
       expect(out).toContain(word);
     }
     expect(out).toContain("Differs from");
@@ -107,10 +107,9 @@ describe("the other Macs never push the document past its limit", () => {
     kitCommit: "k".repeat(40),
     installDone: true,
     crewsSignedIn: Array.from({ length: 8 }, () => "c".repeat(40)),
-    orcaVersion: "v".repeat(40),
   });
   it("cuts a 15 KB set to its own share and counts what went", () => {
-    const set = Array.from({ length: 30 }, (_, i) => hostile(`mac-${i}`));
+    const set = Array.from({ length: 40 }, (_, i) => hostile(`mac-${i}`));
     expect(Buffer.byteLength(JSON.stringify(set))).toBeGreaterThan(15_000);
     const { kept, omitted } = fitOtherMacs(set, 40_000);
     expect(kept.length + omitted).toBe(set.length);
@@ -188,7 +187,6 @@ describe("a Mac that did not report is never shown as no, and never flagged", ()
       kitCommit: null,
       installDone: null,
       crewsSignedIn: null,
-      orcaVersion: null,
     };
     const out = html(
       base({ otherMacs: [partial], otherMacsSource: { ok: true, at: NOW, errorCategory: null } }),
