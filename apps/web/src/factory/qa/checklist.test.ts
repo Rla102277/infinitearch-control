@@ -132,6 +132,15 @@ function hasSnapshotFile(paths: ReadonlyArray<string>): boolean {
   return paths.some((path) => NodePath.basename(path).startsWith(snapshotPrefix));
 }
 
+export const factoryGuardrailChecks = {
+  hasEmDash,
+  hasLegacyBrandInVisibleCopy,
+  hasDarkThemeToken,
+  hasGradient,
+  hasEmoji,
+  hasSnapshotFile,
+};
+
 describe("A. Foreman control", () => {
   it.todo("1. Foreman choice persists");
   it.todo("2. Foreman reply and state");
@@ -256,23 +265,35 @@ describe("guardrails", () => {
       }));
 
   it("contains no em dash", () => {
-    expect(sourceFiles().filter(({ content }) => hasEmDash(content))).toEqual([]);
+    expect(
+      sourceFiles().filter(({ content }) => factoryGuardrailChecks.hasEmDash(content)),
+    ).toEqual([]);
   });
 
   it("has no legacy brand in visible copy", () => {
-    expect(sourceFiles().filter(({ content }) => hasLegacyBrandInVisibleCopy(content))).toEqual([]);
+    expect(
+      sourceFiles().filter(({ content }) =>
+        factoryGuardrailChecks.hasLegacyBrandInVisibleCopy(content),
+      ),
+    ).toEqual([]);
   });
 
   it("has no dark-theme tokens", () => {
-    expect(sourceFiles().filter(({ content }) => hasDarkThemeToken(content))).toEqual([]);
+    expect(
+      sourceFiles().filter(({ content }) => factoryGuardrailChecks.hasDarkThemeToken(content)),
+    ).toEqual([]);
   });
 
   it("has no gradients", () => {
-    expect(sourceFiles().filter(({ content }) => hasGradient(content))).toEqual([]);
+    expect(
+      sourceFiles().filter(({ content }) => factoryGuardrailChecks.hasGradient(content)),
+    ).toEqual([]);
   });
 
   it("has no emoji", () => {
-    expect(sourceFiles().filter(({ content }) => hasEmoji(content))).toEqual([]);
+    expect(sourceFiles().filter(({ content }) => factoryGuardrailChecks.hasEmoji(content))).toEqual(
+      [],
+    );
   });
 
   it("contains no committed snapshot data files", () => {
@@ -280,23 +301,29 @@ describe("guardrails", () => {
       NodeFS.statSync(NodePath.resolve(factoryRoot, path)).isFile(),
     );
 
-    expect(hasSnapshotFile(files)).toBe(false);
+    expect(factoryGuardrailChecks.hasSnapshotFile(files)).toBe(false);
   });
 });
 
 describe("guardrail helper coverage", () => {
   it("detects an em dash even inside a comment", () => {
-    expect(hasEmDash(`// note ${emDash}`)).toBe(true);
+    expect(factoryGuardrailChecks.hasEmDash(`// note ${emDash}`)).toBe(true);
   });
 
   it("detects branded visible text and ignores a comment mention", () => {
-    expect(hasLegacyBrandInVisibleCopy(`const label = '${legacyBrand} Code';`)).toBe(true);
-    expect(hasLegacyBrandInVisibleCopy(`<span>${legacyBrand}</span>`)).toBe(true);
     expect(
-      hasLegacyBrandInVisibleCopy(`// upstream name \`${legacyBrand}\` is only a comment`),
+      factoryGuardrailChecks.hasLegacyBrandInVisibleCopy(`const label = '${legacyBrand} Code';`),
+    ).toBe(true);
+    expect(factoryGuardrailChecks.hasLegacyBrandInVisibleCopy(`<span>${legacyBrand}</span>`)).toBe(
+      true,
+    );
+    expect(
+      factoryGuardrailChecks.hasLegacyBrandInVisibleCopy(
+        `// upstream name \`${legacyBrand}\` is only a comment`,
+      ),
     ).toBe(false);
     expect(
-      hasLegacyBrandInVisibleCopy(
+      factoryGuardrailChecks.hasLegacyBrandInVisibleCopy(
         `/** Upstream calls this \`${legacyBrand}\` in its docs. */\nconst key = 1;`,
       ),
     ).toBe(false);
@@ -306,28 +333,36 @@ describe("guardrail helper coverage", () => {
     const darkWord = ["da", "rk"].join("");
     const darkClass = [".", darkWord, " { color: black; }"].join("");
 
-    expect(hasDarkThemeToken(darkClass)).toBe(true);
-    expect(hasDarkThemeToken(`/* ${darkClass} */ .light { color: white; }`)).toBe(false);
+    expect(factoryGuardrailChecks.hasDarkThemeToken(darkClass)).toBe(true);
+    expect(
+      factoryGuardrailChecks.hasDarkThemeToken(`/* ${darkClass} */ .light { color: white; }`),
+    ).toBe(false);
   });
 
   it("detects gradients but ignores them in comments", () => {
     const gradientFunction = ["linear", "-", "gradient"].join("");
 
-    expect(hasGradient(`background: ${gradientFunction}(red, blue);`)).toBe(true);
-    expect(hasGradient(`/* ${gradientFunction}(red, blue) */ .plain {}`)).toBe(false);
+    expect(factoryGuardrailChecks.hasGradient(`background: ${gradientFunction}(red, blue);`)).toBe(
+      true,
+    );
+    expect(
+      factoryGuardrailChecks.hasGradient(`/* ${gradientFunction}(red, blue) */ .plain {}`),
+    ).toBe(false);
   });
 
   it("detects emoji but ignores them in comments", () => {
     const emoji = String.fromCodePoint(0x1f600);
 
-    expect(hasEmoji(`const label = '${emoji}';`)).toBe(true);
-    expect(hasEmoji(`// ${emoji}`)).toBe(false);
+    expect(factoryGuardrailChecks.hasEmoji(`const label = '${emoji}';`)).toBe(true);
+    expect(factoryGuardrailChecks.hasEmoji(`// ${emoji}`)).toBe(false);
   });
 
   it("detects committed snapshot file names", () => {
     const snapshotFile = ["factory", "-snapshot.json"].join("");
 
-    expect(hasSnapshotFile(["qa/checklist.test.ts", snapshotFile])).toBe(true);
-    expect(hasSnapshotFile(["qa/checklist.test.ts"])).toBe(false);
+    expect(factoryGuardrailChecks.hasSnapshotFile(["qa/checklist.test.ts", snapshotFile])).toBe(
+      true,
+    );
+    expect(factoryGuardrailChecks.hasSnapshotFile(["qa/checklist.test.ts"])).toBe(false);
   });
 });
