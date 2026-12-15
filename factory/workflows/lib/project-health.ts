@@ -1,6 +1,6 @@
 // Plain Node code: the workflow must be able to install this beside factory-status.ts.
 // oxlint-disable effecttsgo/node-builtin-import -- workflow helpers run outside the repo, with Node alone.
-import { constants as NodeFSConstants } from "node:fs";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -10,7 +10,7 @@ export const MAX_KNOWN_FINDINGS_BYTES = 64 * 1024;
 export const PROJECT_NAMES = /^[a-z0-9][a-z0-9-]{0,39}$/i;
 
 const OPEN_FILE_FLAGS =
-  NodeFSConstants.O_RDONLY | NodeFSConstants.O_NOFOLLOW | NodeFSConstants.O_NONBLOCK;
+  NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK;
 
 export type ProjectFiles = {
   readonly guide: { readonly name: "CLAUDE.md"; readonly exists: boolean };

@@ -9,7 +9,7 @@ type Source = Project["source"];
 const STALE_AFTER_MS = 10 * 60_000;
 const LABEL = "arch-label text-sm text-arch-gold";
 const NOTE = "mt-1 text-sm text-arch-forest/75";
-const WARNING = "mt-2 border-l-2 border-red-800 pl-2 text-sm text-red-800";
+const WARNING = "mt-2 border-l-2 border-arch-alert pl-2 text-sm text-arch-alert";
 const RUNNING_STAGES: ReadonlySet<PanelProps["status"]["workers"][number]["stage"]> = new Set([
   "building",
   "in-review",
@@ -221,9 +221,7 @@ export function ProjectsPanel({ status, now }: PanelProps) {
                     <SourceWarning
                       source={status.sources.workers}
                       now={now}
-                      problem={m(
-                        PROBLEMS[status.sources.workers.errorCategory ?? "failed"],
-                      )}
+                      problem={m(PROBLEMS[status.sources.workers.errorCategory ?? "failed"])}
                     />
                   </div>
                   <div className="min-w-0">

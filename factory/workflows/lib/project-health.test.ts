@@ -92,9 +92,7 @@ describe("project health", () => {
     const home = testHome();
     const root = NodePath.join(home, "Code", "almanac");
     NodeFS.mkdirSync(NodePath.join(root, "factory"), { recursive: true });
-    NodeChildProcess.execFileSync("mkfifo", [
-      NodePath.join(root, "factory", "KNOWN-FINDINGS.md"),
-    ]);
+    NodeChildProcess.execFileSync("mkfifo", [NodePath.join(root, "factory", "KNOWN-FINDINGS.md")]);
 
     await expect(
       readKnownFindingsCount(home, {

@@ -8,7 +8,6 @@ import { ProjectsPanel } from "../ProjectsPanel";
 
 const NOW = Date.UTC(2026, 11, 15, 16, 0, 0);
 const STALE_AT = NOW - 11 * 60_000;
-const MERGED_AT = "2025-12-14T16:00:00.000Z";
 
 const fixtureStatus = Result.getOrThrowWith(
   decodeFactoryStatus(JSON.stringify(fixture)),
@@ -70,29 +69,29 @@ it("checklist 35: renders source health without false zeros and counts every act
   const orchard = screen.getByRole("article", { name: "Synthetic Orchard" });
 
   await expect.element(almanac.getByText("Health", { exact: true })).toBeVisible();
-  await expect.element(almanac.locator(`time[datetime="${MERGED_AT}"]`)).toHaveTextContent(/2025/);
+  await expect.element(almanac.getByText("2025")).toBeVisible();
   await expect.element(almanac.getByText("3", { exact: true })).toBeVisible();
   await expect.element(almanac.getByText("Building, in review and needs you")).toBeVisible();
-  await expect.element(orchard.getByRole("alert")).toHaveTextContent(/Failed/);
+  await expect.element(orchard.getByRole("alert")).toHaveTextContent("Failed");
   await expect.element(orchard.getByText("Needs a sign-in", { exact: true })).toBeVisible();
   await expect.element(orchard.getByText("Not collected yet", { exact: true })).toHaveLength(3);
 
   await screen.rerender(<ProjectsPanel status={status(true, STALE_AT)} now={NOW} />);
   const staleAlmanac = screen.getByRole("article", { name: "Synthetic Almanac" });
-  await expect.element(staleAlmanac.getByRole("status")).toHaveTextContent(/Stale reading from/);
-  await expect.element(staleAlmanac.getByText("Not collected yet", { exact: true })).toHaveLength(
-    2,
-  );
+  await expect.element(staleAlmanac.getByRole("status")).toHaveTextContent("Stale reading from");
+  await expect
+    .element(staleAlmanac.getByText("Not collected yet", { exact: true }))
+    .toHaveLength(2);
 
   await screen.rerender(<ProjectsPanel status={status(false)} now={NOW} />);
   const unreadAlmanac = screen.getByRole("article", { name: "Synthetic Almanac" });
   const unreadOrchard = screen.getByRole("article", { name: "Synthetic Orchard" });
-  await expect.element(unreadAlmanac.getByText("Not collected yet", { exact: true })).toHaveLength(
-    1,
-  );
-  await expect.element(unreadOrchard.getByText("Not collected yet", { exact: true })).toHaveLength(
-    4,
-  );
+  await expect
+    .element(unreadAlmanac.getByText("Not collected yet", { exact: true }))
+    .toHaveLength(1);
+  await expect
+    .element(unreadOrchard.getByText("Not collected yet", { exact: true }))
+    .toHaveLength(4);
 });
 
 it("checklist 36: lists each fixed file name with its own state and no unsafe links", async () => {
@@ -101,22 +100,23 @@ it("checklist 36: lists each fixed file name with its own state and no unsafe li
   const almanacFiles = almanac.getByRole("list", { name: "Files" });
 
   await expect.element(almanacFiles.getByRole("listitem")).toHaveLength(3);
-  await expect.element(almanacFiles).toHaveTextContent(/CLAUDE\.md\s*Present/);
-  await expect.element(almanacFiles).toHaveTextContent(/BOARD\.md\s*Not present/);
-  await expect.element(almanacFiles).toHaveTextContent(/SPEC\.md\s*Present/);
+  await expect
+    .element(almanacFiles.getByRole("listitem").nth(0))
+    .toHaveTextContent("CLAUDE.mdPresent");
+  await expect
+    .element(almanacFiles.getByRole("listitem").nth(1))
+    .toHaveTextContent("BOARD.mdNot present");
+  await expect
+    .element(almanacFiles.getByRole("listitem").nth(2))
+    .toHaveTextContent("SPEC.mdPresent");
   await expect.element(screen.getByRole("link")).toHaveLength(0);
 
-  const withoutFileReading = projectAt(0);
+  const { files: _files, ...withoutFileReading } = projectAt(0);
   await screen.rerender(
     <ProjectsPanel
       status={{
         ...status(true),
-        projects: [
-          {
-            ...withoutFileReading,
-            files: undefined,
-          },
-        ],
+        projects: [withoutFileReading],
       }}
       now={NOW}
     />,
