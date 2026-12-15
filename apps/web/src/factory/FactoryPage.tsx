@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { SidebarInset } from "../components/ui/sidebar";
 import { isElectron } from "../env";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useClientSettings } from "../hooks/useSettings";
+import { cn } from "../lib/utils";
 import { formatDateTimeTimestamp, formatRelativeTimeLabel } from "../timestampFormat";
 import { type FactoryReading, useFactoryReading } from "./state";
 import type { FactoryStatus, SourceHealth } from "./types";
@@ -39,7 +40,32 @@ const ACTION =
 
 const iso = (at: number) => new Date(at).toISOString();
 
+/**
+ * Titles the window while the page is open. The app writes the title for the open thread, also
+ * after this page opens, so each of those is kept for the way out and covered again.
+ */
+function useFactoryTitle() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- document.title is outside React, and the app writes it too
+  useEffect(() => {
+    let appTitle = document.title;
+    const cover = () => {
+      if (document.title === FACTORY_NAME) return;
+      appTitle = document.title;
+      document.title = FACTORY_NAME;
+    };
+    cover();
+    const observer = new MutationObserver(cover);
+    const element = document.querySelector("title");
+    if (element !== null) observer.observe(element, { childList: true });
+    return () => {
+      observer.disconnect();
+      document.title = appTitle;
+    };
+  }, []);
+}
+
 export function FactoryPage() {
+  useFactoryTitle();
   const { reading, refresh } = useFactoryReading();
   const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00Z`);
@@ -47,7 +73,10 @@ export function FactoryPage() {
   const status = reading.state === "ready" ? reading.status : null;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="flex min-h-0 flex-1 flex-col bg-arch-cream font-arch-body text-arch-forest tabular-nums scheme-light">
+      <div
+        data-factory-page=""
+        className="flex min-h-0 flex-1 flex-col bg-arch-cream font-arch-body text-arch-forest tabular-nums scheme-light"
+      >
         <WorkspacePageHeader electron={isElectron} />
         <div className="min-h-0 flex-1 scrollbar-gutter-both overflow-y-auto">
           <div className="mx-auto w-full max-w-5xl px-5 pb-16 sm:px-10">
@@ -71,8 +100,16 @@ export function FactoryPage() {
                   <ReadAgain refresh={refresh} />
                 </div>
               )}
-              <div className="flex min-w-0 flex-col md:col-start-2">
-                <FactoryNotice reading={reading} now={now} />
+              <div
+                className={cn(
+                  "flex min-w-0 flex-col",
+                  status === null ? "md:col-span-full" : "md:col-start-2",
+                )}
+              >
+                {/* Always here, so a screen reader hears each notice that arrives in it. */}
+                <div role="status">
+                  <FactoryNotice reading={reading} now={now} />
+                </div>
                 {status === null ? (
                   <div className="text-base">
                     <ReadAgain refresh={refresh} />
@@ -187,7 +224,7 @@ function Notice({
   readonly children: ReactNode;
 }) {
   return (
-    <section role="status" className="max-w-prose">
+    <section className="max-w-prose">
       <h2 className="font-arch-display text-3xl font-semibold text-balance">{title}</h2>
       <p className="mt-2 text-base text-pretty wrap-break-word">{children}</p>
       {action === "labs" ? (
@@ -218,7 +255,7 @@ const rowsIn = (status: FactoryStatus, id: (typeof SOURCES)[number]["id"]) => {
 function SourceLedger({ status, now }: { readonly status: FactoryStatus; readonly now: number }) {
   const m = useMessages();
   return (
-    <section className="not-first:mt-10">
+    <section className="[[role=status]:not(:empty)+&]:mt-10">
       <h2 className="font-arch-display text-3xl font-semibold">
         <T>Where this comes from</T>
       </h2>

@@ -22,3 +22,18 @@
   font-variant-caps: all-small-caps;
   letter-spacing: 0.06em;
 }
+
+/*
+ * The shell draws the sidebar toggle over the page, in the colors of the app's own theme. Only while
+ * the sidebar is closed: an open one puts the toggle on its own header.
+ */
+body:has([data-factory-page])
+  [data-sidebar-control]
+  [data-slot="sidebar-trigger"][aria-pressed="false"] {
+  min-width: 44px;
+  min-height: 44px;
+  background: var(--color-arch-cream);
+  color: var(--color-arch-forest);
+  /* Buttons color their icons through this, apart from their text. */
+  --control-icon-color: var(--color-arch-forest);
+}
