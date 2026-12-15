@@ -66,3 +66,28 @@ The Foreman or Integrator posts one exact line on each factory PR:
 `factory-gates: builder=<family> reviewer=<family> verdict=<PASS|FAIL|PENDING> security=<PASS|BLOCK|PENDING|NA> design=<PASS|FAIL|PENDING|NA> qa=<PASS|FAIL|PENDING|NA> spine=<yes|no>`.
 Only the latest matching line is stored. Free text and unknown values are dropped or normalized.
 Verdict, security, design, and QA values are case-sensitive; lowercase forms normalize to pending.
+
+## Publishing to the other Macs (`factory-publish.ts`)
+
+A second workflow copies a trimmed `factory.status` to the private `factory-status` branch of
+`Rla102277/ArchambaultAi`, as `<mac-label>.json`, so the other Macs can show it read-only. It runs
+every 5 minutes, writes only when the stored document is newer than the last one published
+(`factory.publish.at`), and skips a document marked `synthetic`. It is one-way: no Mac controls another.
+
+1. Name this Mac with a label of `a-z`, `0-9` and `-`, up to 24 characters, in
+   `~/.infinitearch/factory/mac.json` as `{ "label": "mbp" }`. Without that file the `mac` of
+   `projects.json` is used when it fits the same rule. With neither, nothing is published.
+2. Copy the workflow and its helpers. The helpers go in `lib/` beside it, because the workflow imports
+   them as `./lib/...`. `lib/factory-status.ts` must be there too, so install the first workflow first:
+
+   ```sh
+   cp factory/workflows/lib/publish.ts factory/workflows/lib/other-macs.ts ~/.infinitearch-factory/workflows/lib/
+   cp factory/workflows/factory-publish.ts ~/.infinitearch-factory/workflows/
+   ```
+
+The Mac's existing `gh` sign-in does the writing. If `gh` needs a sign-in (exit 4), the run ends
+without publishing and tries again 5 minutes later. The file holds counts, states, crews, pull request
+numbers and gates, ages and the titles of what needs you; no agent or worker message, branch or link.
+
+`lib/other-macs.ts` has `readOtherMacs`, which reads the other Macs' files and returns each with its
+age. Nothing calls it yet.
