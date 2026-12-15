@@ -56,8 +56,8 @@ afterEach(() => {
 });
 
 describe("light-only theme store", () => {
-  it("renders light whatever is stored or the system prefers, and keeps the desktop shell light", async () => {
-    const { classes, setTheme } = stubDarkEnvironment();
+  it("renders light whatever is stored or the system prefers, keeps the desktop shell light and clears old choices", async () => {
+    const { classes, setTheme, stored } = stubDarkEnvironment();
     const { getThemeSnapshot, getRenderedAppearance } = await import("./useTheme");
 
     expect(getThemeSnapshot()).toMatchObject({
@@ -69,12 +69,7 @@ describe("light-only theme store", () => {
     expect(getRenderedAppearance()).toBe("light");
     expect(classes.has("dark")).toBe(false);
     expect(setTheme).toHaveBeenCalledWith("light");
-  });
-
-  it("rewrites an old dark or system choice to light once at boot", async () => {
-    const { stored } = stubDarkEnvironment();
-    await import("./useTheme");
-
+    // Old dark or system choices are rewritten once so they cannot resurface.
     expect(stored.get("t3code:theme")).toBe("light");
     expect(stored.get("t3code:theme-appearance-mode")).toBe("light");
     expect(stored.has("t3code:theme-follow-system")).toBe(false);
