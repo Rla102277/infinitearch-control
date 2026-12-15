@@ -8,8 +8,20 @@ export type ParityField = (typeof PARITY_FIELDS)[number];
 /** A snapshot older than this missed three publishes, which come every five minutes. */
 const STALE_AFTER_MS = 15 * 60_000;
 
-export const isStale = (mac: MacRecord, now: number) =>
-  mac.snapshotAt === null || now - mac.snapshotAt > STALE_AFTER_MS;
+/**
+ * How old a snapshot is. Read time counts from `ageMs`, which only one clock measured; after a
+ * failed read `ageMs` is itself old, so the Mac's own time is used. `null` when neither is known.
+ */
+export const ageOf = (
+  mac: MacRecord,
+  source: FactoryStatus["otherMacsSource"],
+  now: number,
+): number | null => {
+  if (mac.ageMs !== null && source?.ok === true) return mac.ageMs + Math.max(0, now - source.at);
+  return mac.snapshotAt === null ? null : Math.max(0, now - mac.snapshotAt);
+};
+
+export const isStale = (age: number | null) => age === null || age > STALE_AFTER_MS;
 
 /** One comparable text per field, or `null` when that Mac did not say. */
 const valueOf = (mac: MacRecord, field: ParityField): string | null => {
@@ -19,9 +31,9 @@ const valueOf = (mac: MacRecord, field: ParityField): string | null => {
     case "orcaVersion":
       return mac.orcaVersion;
     case "installDone":
-      return mac.installDone ? "done" : "not done";
+      return mac.installDone === null ? null : mac.installDone ? "done" : "not done";
     case "crewsSignedIn":
-      return mac.crewsSignedIn.toSorted().join(",");
+      return mac.crewsSignedIn === null ? null : mac.crewsSignedIn.toSorted().join(",");
   }
 };
 

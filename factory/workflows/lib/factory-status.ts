@@ -658,31 +658,35 @@ export const collectStatus = async (options: {
     return readings;
   };
   const mac = config.ok ? config.value.mac : "This Mac";
-  const [agents, workers, worktrees, runs, crews, pullRequests, otherMacs] = await Promise.all([
+  const [agents, workers, worktrees, runs, crews, pullRequests] = await Promise.all([
     readRows(run, "orca", ["agent", "list", "--json"], (output) => output.result.agents),
     readWorkerList((args) => run("orca", args)),
     readRows(run, "orca", ["worktree", "list", "--json"], (output) => output.result.worktrees),
     readRows(run, "orca", ["orchestration", "run-list", "--json"], (output) => output.result.runs),
     readCrews(),
     readAllPullRequests(),
-    collectOtherMacs({ run, self: mac, now, previous }),
   ]);
-  return {
-    ...buildStatus({
-      now,
-      mac,
-      projects: config.ok ? { ok: true, value: projects } : config,
-      agents,
-      workers: { ok: true, value: workers.rows },
-      workerOmitted: workers.omitted,
-      ...(workers.errorCategory === undefined
-        ? {}
-        : { workerErrorCategory: workers.errorCategory }),
-      worktrees,
-      runs,
-      crews,
-      pullRequests,
-    }),
-    ...otherMacs,
-  };
+  const base = buildStatus({
+    now,
+    mac,
+    projects: config.ok ? { ok: true, value: projects } : config,
+    agents,
+    workers: { ok: true, value: workers.rows },
+    workerOmitted: workers.omitted,
+    ...(workers.errorCategory === undefined ? {} : { workerErrorCategory: workers.errorCategory }),
+    worktrees,
+    runs,
+    crews,
+    pullRequests,
+  });
+  // Last, and counted against the same limit, so the Macs can never push the document past it.
+  const otherMacs = await collectOtherMacs({
+    run,
+    home,
+    fallbackSelf: mac,
+    now,
+    previous,
+    baseBytes: bytes(base),
+  });
+  return { ...base, ...otherMacs };
 };
