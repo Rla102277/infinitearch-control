@@ -112,7 +112,7 @@ Infinite Arch, almanac style, light only.
 
 - A T3 workflow `factory-status` (in `factory/workflows/`, installed to `~/.t3/workflows/`) runs every 2 minutes on each Mac: `orca agent list --json`, `orca orchestration worker-list --json`, `orca orchestration run-list --json`, `gh pr list` per project, and `~/Code/infinitearch-agent-kit/bin/factory-probe` every 15 minutes or on demand. It writes one JSON document to the workflow store (`factory.status`) and, every 5 minutes, to the GitHub status branch.
 - The Factory pages read that document. If the web client cannot read the workflow store through existing RPCs, the CTO adds the smallest possible server RPC for it.
-- Foreman messages go through `orca agent send`; answers to bake-off picks and decisions through `t3 workflow signal`.
+- Foreman messages go to a thread of this app through its own start-turn command; the pick per project is saved in `factory.foremanThreads`. Answers to bake-off picks and decisions through `t3 workflow signal`.
 - The data contract lives in `apps/web/src/factory/types.ts`. `~/Code/.factory-fixtures/factory-snapshot.json` (kept outside the repo because this fork is public) is a real snapshot from the MacBook Pro on Dec 15 2026; tests and the bake-off use it. Nothing invented is shown as real.
 
 ## Waves

@@ -522,7 +522,9 @@ import {
   FactoryActionError,
   FactoryAnswerNeedInput,
   FactoryCheckNowInput,
-  FactoryForemanSendInput,
+  FactoryForemanThreadsInput,
+  FactoryForemanThreadsResult,
+  FactorySaveForemanThreadInput,
   FactorySaveSpecInput,
   FactoryStatusInput,
   FactoryStatusResult,
@@ -540,7 +542,8 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
   factoryStatus: "factory.status",
-  factoryForemanSend: "factory.foremanSend",
+  factoryForemanThreads: "factory.foremanThreads",
+  factorySaveForemanThread: "factory.saveForemanThread",
   factoryCheckNow: "factory.checkNow",
   factoryAnswerNeed: "factory.answerNeed",
   factorySaveSpec: "factory.saveSpec",
@@ -2720,8 +2723,14 @@ const WsFactoryStatusRpc = Rpc.make(WS_METHODS.factoryStatus, {
   error: EnvironmentAuthorizationError,
 });
 
-const WsFactoryForemanSendRpc = Rpc.make(WS_METHODS.factoryForemanSend, {
-  payload: FactoryForemanSendInput,
+const WsFactoryForemanThreadsRpc = Rpc.make(WS_METHODS.factoryForemanThreads, {
+  payload: FactoryForemanThreadsInput,
+  success: FactoryForemanThreadsResult,
+  error: Schema.Union([FactoryActionError, EnvironmentAuthorizationError]),
+});
+
+const WsFactorySaveForemanThreadRpc = Rpc.make(WS_METHODS.factorySaveForemanThread, {
+  payload: FactorySaveForemanThreadInput,
   error: Schema.Union([FactoryActionError, EnvironmentAuthorizationError]),
 });
 
@@ -2747,7 +2756,8 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   WsFactoryStatusRpc,
-  WsFactoryForemanSendRpc,
+  WsFactoryForemanThreadsRpc,
+  WsFactorySaveForemanThreadRpc,
   WsFactoryCheckNowRpc,
   WsFactoryAnswerNeedRpc,
   WsFactorySaveSpecRpc,

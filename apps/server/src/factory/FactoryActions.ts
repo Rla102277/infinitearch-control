@@ -1,11 +1,11 @@
-// oxlint-disable effecttsgo/node-builtin-import -- homedir, userInfo and a synchronous digest have no Effect service.
-import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
 import {
   FactoryActionError,
+  FactoryForemanThreadsResult,
   type FactoryAnswerNeedInput,
-  type FactoryForemanSendInput,
+  type FactoryForemanThread,
+  type FactorySaveForemanThreadInput,
   type FactorySaveSpecInput,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -36,7 +36,7 @@ export class FactoryPrograms extends Context.Service<
   {
     /** Never through a shell. What a failed program printed is dropped. */
     readonly run: (
-      program: "orca" | "probe",
+      program: "probe",
       args: ReadonlyArray<string>,
     ) => Effect.Effect<Awaited<ReturnType<Run>>>;
   }
@@ -56,8 +56,13 @@ const layerPrograms = Layer.sync(FactoryPrograms, () => {
 export class FactoryActions extends Context.Service<
   FactoryActions,
   {
-    readonly foremanSend: (
-      input: FactoryForemanSendInput,
+    /** Each project's Foreman thread, as last saved. */
+    readonly foremanThreads: () => Effect.Effect<
+      Readonly<Record<string, FactoryForemanThread>>,
+      FactoryActionError
+    >;
+    readonly saveForemanThread: (
+      input: FactorySaveForemanThreadInput,
     ) => Effect.Effect<void, FactoryActionError>;
     readonly checkNow: () => Effect.Effect<void, FactoryActionError>;
     readonly answerNeed: (input: FactoryAnswerNeedInput) => Effect.Effect<void, FactoryActionError>;
@@ -68,15 +73,9 @@ export class FactoryActions extends Context.Service<
 const CHECK_EVERY_MS = 60_000;
 const MAX_ANSWERS = 200;
 
-const { optionalKey, NullOr } = Schema;
+const { optionalKey } = Schema;
 const Targets = Schema.Struct({
   projects: Schema.Array(Schema.Struct({ key: Schema.String })),
-  agents: Schema.Array(
-    Schema.Struct({ key: Schema.String, kind: Schema.String, project: NullOr(Schema.String) }),
-  ),
-  foremen: optionalKey(
-    Schema.Array(Schema.Struct({ project: Schema.String, agentKey: NullOr(Schema.String) })),
-  ),
   needsYou: optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -100,30 +99,26 @@ const Answers = Schema.Record(
   Schema.Struct({ answer: Schema.String, answeredAt: Schema.Number }),
 );
 const answersEntry = store.entry("factory.answers", Answers);
+// Stored loosely so one bad entry cannot hide the others; `validPicks` holds every read to the contract.
+const foremanThreadsEntry = store.entry(
+  "factory.foremanThreads",
+  Schema.Record(Schema.String, Schema.Json),
+);
+const isPick = Schema.is(FactoryForemanThreadsResult);
+const validPicks = (stored: Option.Option<Readonly<Record<string, Schema.Json>>>) =>
+  Object.fromEntries(
+    Object.entries(Option.getOrElse(stored, () => ({}))).filter(([project, thread]) =>
+      isPick({ [project]: thread }),
+    ),
+  ) as typeof FactoryForemanThreadsResult.Type;
 const specsEntry = store.entry(
   "factory.specs",
   Schema.Record(Schema.String, Schema.Struct({ text: Schema.String, savedAt: Schema.Number })),
 );
 
-const decodeAgentList = Schema.decodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({ result: Schema.Struct({ agents: Schema.Array(Schema.Unknown) }) }),
-  ),
-);
-// Other hosts can appear in the list, and a chat there is another Mac's.
-const isLocalChat = Schema.is(
-  Schema.Struct({
-    kind: Schema.Literal("chat"),
-    hostId: Schema.Literal("local"),
-    orcaSessionId: Schema.String.check(Schema.isUUID()),
-  }),
-);
 const decodeProbe = Schema.decodeEffect(
   Schema.fromJsonString(Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.Unknown))),
 );
-
-/** The key `factory-status` gives an agent row in place of its Orca session id. */
-const keyOf = (id: string) => NodeCrypto.createHash("sha256").update(id).digest("hex").slice(0, 12);
 
 const failed = () => new FactoryActionError({ reason: "failed" });
 const notCurrent = () => new FactoryActionError({ reason: "not-current" });
@@ -150,7 +145,7 @@ const make = Effect.gen(function* () {
     );
 
   const run = Effect.fn("FactoryActions.run")(function* (
-    program: "orca" | "probe",
+    program: "probe",
     args: ReadonlyArray<string>,
   ) {
     const output = yield* programs.run(program, args);
@@ -168,35 +163,23 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const foremanSend = Effect.fn("FactoryActions.foremanSend")(function* (
-    input: FactoryForemanSendInput,
+  const foremanThreads = Effect.fn("FactoryActions.foremanThreads")(function* () {
+    return validPicks(yield* foremanThreadsEntry.get);
+  }, guarded);
+
+  const saveForemanThread = Effect.fn("FactoryActions.saveForemanThread")(function* (
+    input: FactorySaveForemanThreadInput,
   ) {
-    const { projects, agents, foremen = [] } = yield* targets;
+    const { projects } = yield* targets;
     if (!projects.some(({ key }) => key === input.project)) return yield* notCurrent();
-    const agentKey =
-      input.agentKey ?? foremen.find(({ project }) => project === input.project)?.agentKey;
-    const listed = agents.some(
-      ({ key, kind, project }) =>
-        key === agentKey &&
-        kind === "chat" &&
-        // The document itself names the Foreman; a chat the caller names must be the project's.
-        (input.agentKey === undefined || project === input.project),
-    );
-    if (!listed) return yield* notCurrent();
-    const { result } = yield* decodeAgentList(yield* run("orca", ["agent", "list", "--json"]));
-    const chat = result.agents
-      .filter(isLocalChat)
-      .find(({ orcaSessionId }) => keyOf(orcaSessionId) === agentKey);
-    if (chat === undefined) return yield* notCurrent();
-    yield* run("orca", [
-      "agent",
-      "send",
-      `orca_session_id:${chat.orcaSessionId}`,
-      // As `--flag=value`, text that starts with `--` cannot be read as a flag.
-      `--text=${input.text}`,
-      ...(input.steer === true ? ["--now"] : []),
-      "--json",
-    ]);
+    yield* foremanThreadsEntry.update((current) => {
+      const others = Object.entries(validPicks(current)).filter(
+        ([project]) => project !== input.project,
+      );
+      return Object.fromEntries(
+        input.thread === null ? others : [...others, [input.project, input.thread]],
+      );
+    });
   }, guarded);
 
   const probe = Effect.gen(function* () {
@@ -265,7 +248,13 @@ const make = Effect.gen(function* () {
     }));
   }, guarded);
 
-  return FactoryActions.of({ foremanSend, checkNow, answerNeed, saveSpec });
+  return FactoryActions.of({
+    foremanThreads,
+    saveForemanThread,
+    checkNow,
+    answerNeed,
+    saveSpec,
+  });
 });
 
 /** Without the programs, so a test never starts a real one. */

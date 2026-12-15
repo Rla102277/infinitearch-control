@@ -1,10 +1,13 @@
-import { T, useGT, useMessages, Var } from "gt-react";
-import { useId, useState, type FormEvent } from "react";
-import type { ReactNode } from "react";
+import { AuthOrchestrationOperateScope, type FactoryForemanThread } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
   Select,
+  SelectGroup,
+  SelectGroupLabel,
   SelectItem,
   SelectPopup,
   SelectTrigger,
@@ -12,61 +15,102 @@ import {
 } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
+import {
+  useProjects,
+  useThreadVisibleTurnItems,
+  useVisibleThreadShells,
+} from "../../state/entities";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { useEnvironmentsWithScope } from "../../state/session";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
-import { useForemanSendAction } from "../actions";
+import { popOutThread } from "../../threadPopoutActions";
+import {
+  type FactoryAction,
+  type ForemanSendInput,
+  useForemanSendAction,
+  useSaveForemanThreadAction,
+} from "../actions";
 import { Section } from "../almanac/Section";
 import type { FactoryStatus } from "../types";
+import type { ForemanSendResult } from "./foreman/send";
+import {
+  type ForemanCandidates,
+  foremanCandidates,
+  type ForemanPick,
+  type ForemanThreadRow,
+  type ForemanThreadState,
+  latestAssistantReply,
+} from "./foreman/threads";
+import { useForemanPick } from "./foreman/useForemanPick";
 import type { PanelProps } from "./types";
 
-const storageKey = (project: string) =>
+type FactoryProject = FactoryStatus["projects"][number];
+
+// Before foreman threads lived in this app, the page kept an Orca chat key here. It names nothing now.
+const legacyStorageKey = (project: string) =>
   `infinitearch.factory.foreman.${encodeURIComponent(project)}`;
 
-const readStoredChoice = (project: string) => {
-  try {
-    return localStorage.getItem(storageKey(project));
-  } catch {
-    return null;
-  }
-};
-
-const saveStoredChoice = (project: string, agentKey: string) => {
-  try {
-    localStorage.setItem(storageKey(project), agentKey);
-  } catch {
-    // The in-memory choice still works for this page when browser storage is unavailable.
-  }
-};
-
-function ForemanEntry({
-  status,
-  project,
-  now,
-  action,
+const threadValue = ({
+  environmentId,
+  threadId,
 }: {
-  readonly status: FactoryStatus;
-  readonly project: FactoryStatus["projects"][number];
+  readonly environmentId: string;
+  readonly threadId: string;
+}) => `${environmentId}/${threadId}`;
+
+function StateLabel({ state }: { readonly state: ForemanThreadState }) {
+  switch (state) {
+    case "working":
+      return <T>Working</T>;
+    case "waiting":
+      return <T>Waiting</T>;
+    case "done":
+      return <T>Done</T>;
+    case "errored":
+      return <T>Errored</T>;
+    case "offline":
+      return <T>Offline</T>;
+  }
+}
+
+interface ForemanEntryViewProps {
+  readonly project: FactoryProject;
+  readonly candidates: ForemanCandidates;
+  readonly pick: ForemanPick;
+  readonly reply: { readonly text: string; readonly at: number } | null;
   readonly now: number;
-  readonly action: ReturnType<typeof useForemanSendAction>;
-}) {
+  readonly canPick: boolean;
+  readonly onPick: (thread: FactoryForemanThread | null) => void;
+  readonly onPopOut: () => void;
+  readonly send: FactoryAction<ForemanSendInput, ForemanSendResult>;
+}
+
+/** What the picked thread is, shown for one project. It reads no state of its own. */
+export function ForemanEntryView({
+  project,
+  candidates,
+  pick,
+  reply,
+  now,
+  canPick,
+  onPick,
+  onPopOut,
+  send,
+}: ForemanEntryViewProps) {
   const m = useMessages();
   const gt = useGT();
   const labelId = useId();
   const projectHeadingId = useId();
-  const [storedChoice, setStoredChoice] = useState(() => readStoredChoice(project.key));
-  const chats = status.agents
-    .filter((agent) => agent.kind === "chat" && agent.project === project.key)
-    .toSorted((a, b) => b.updatedAt - a.updatedAt);
-  const storedChat = chats.find((agent) => agent.key === storedChoice);
-  const contractChoice = status.foremen?.find(
-    (foreman) => foreman.project === project.key,
-  )?.agentKey;
-  const defaultChat = chats.find((agent) => agent.key === contractChoice);
-  const selected = storedChoice === null ? defaultChat : storedChat;
-  const chooseChat = (agentKey: string | null) => {
-    const next = agentKey ?? "";
-    setStoredChoice(next);
-    saveStoredChoice(project.key, next);
+  const row = pick.kind === "ready" || pick.kind === "archived" ? pick.row : null;
+  const selectedValue = pick.kind === "none" ? "" : threadValue(pick.thread);
+  const selectedRow = candidates.rows.find((candidate) => threadValue(candidate) === selectedValue);
+  const choose = (value: string | null) => {
+    const next = candidates.rows.find((candidate) => threadValue(candidate) === value);
+    if (next !== undefined) {
+      onPick({ environmentId: next.environmentId, threadId: next.threadId });
+    }
   };
+  const openable = pick.kind === "ready";
 
   return (
     <article className="min-w-0 border-t border-arch-forest/25 pt-4">
@@ -76,59 +120,75 @@ function ForemanEntry({
       <div className="mt-3 grid gap-5 sm:grid-cols-2 sm:gap-8">
         <div className="min-w-0">
           <span id={labelId} className="arch-label text-xs font-medium text-arch-gold">
-            <T>Foreman chat</T>
+            <T>Foreman thread</T>
           </span>
           <Select
-            value={selected?.key ?? ""}
-            disabled={!status.sources.agents.ok || chats.length === 0}
-            onValueChange={chooseChat}
+            value={selectedValue}
+            disabled={!canPick || (candidates.rows.length === 0 && pick.kind === "none")}
+            onValueChange={choose}
           >
             <SelectTrigger
               aria-labelledby={`${labelId} ${projectHeadingId}`}
               className="mt-1 min-h-11"
             >
-              <SelectValue>{selected?.title ?? gt`Choose a chat`}</SelectValue>
+              <SelectValue>
+                {row !== null ? (
+                  <span translate="no">{row.title}</span>
+                ) : selectedRow !== undefined ? (
+                  <span translate="no">{selectedRow.title}</span>
+                ) : pick.kind === "none" ? (
+                  gt`Choose a thread`
+                ) : (
+                  gt`Choose another thread`
+                )}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup alignItemWithTrigger={false}>
-              {chats.map((chat) => (
-                <SelectItem key={chat.key} value={chat.key}>
-                  {chat.title}
-                </SelectItem>
-              ))}
+              {candidates.scope === "all" ? (
+                <SelectGroup>
+                  <SelectGroupLabel>
+                    <T>All threads</T>
+                  </SelectGroupLabel>
+                  {candidates.rows.map((candidate) => (
+                    <CandidateItem key={threadValue(candidate)} candidate={candidate} now={now} />
+                  ))}
+                </SelectGroup>
+              ) : (
+                candidates.rows.map((candidate) => (
+                  <CandidateItem key={threadValue(candidate)} candidate={candidate} now={now} />
+                ))
+              )}
             </SelectPopup>
           </Select>
-          {!status.sources.agents.ok ? (
-            <p className="mt-2 text-sm text-arch-forest/75">
-              <T>Chat information could not be read.</T>
-            </p>
-          ) : chats.length === 0 ? (
-            <p className="mt-2 text-sm text-arch-forest/75">
-              <T>Not collected yet</T>
+          {pick.kind === "ready" ? (
+            <p className="mt-1 truncate text-xs text-arch-forest/75" translate="no">
+              {pick.row.projectName} · {pick.row.environmentLabel}
             </p>
           ) : null}
-          {selected === undefined ? (
-            <p className="mt-4 text-sm text-arch-forest/75">
-              <T>Not collected yet</T>
-            </p>
-          ) : (
+          <PickNotice pick={pick} candidates={candidates} />
+          {pick.kind === "ready" ? (
             <div className="mt-4 border-l-2 border-arch-gold pl-3">
               <p className="arch-label text-xs font-medium text-arch-gold">
                 <T>Latest reply</T>
               </p>
-              {selected.lastAssistantMessage === null ? (
+              {reply === null ? (
                 <p className="mt-1 text-sm text-arch-forest/75">
-                  <T>Not collected yet</T>
+                  <T>No reply yet</T>
                 </p>
               ) : (
-                <p className="mt-1 wrap-break-word text-sm">{selected.lastAssistantMessage}</p>
+                <>
+                  <p className="mt-1 line-clamp-6 wrap-break-word whitespace-pre-wrap text-sm">
+                    {reply.text}
+                  </p>
+                  <p className="mt-2 text-xs text-arch-forest/75">
+                    <time dateTime={new Date(reply.at).toISOString()}>
+                      {formatRelativeTimeLabel(new Date(reply.at).toISOString(), now, m)}
+                    </time>
+                  </p>
+                </>
               )}
-              <p className="mt-2 text-xs text-arch-forest/75">
-                <time dateTime={new Date(selected.updatedAt).toISOString()}>
-                  {formatRelativeTimeLabel(new Date(selected.updatedAt).toISOString(), now, m)}
-                </time>
-              </p>
             </div>
-          )}
+          ) : null}
         </div>
 
         <div className="min-w-0">
@@ -136,39 +196,135 @@ function ForemanEntry({
             <T>State</T>
           </p>
           <p className="mt-1 inline-flex min-h-8 items-center border border-arch-gold px-2 text-sm">
-            {selected === undefined ? (
-              <T>Not collected yet</T>
-            ) : selected.state === "working" ? (
-              <T>Working</T>
-            ) : selected.state === "waiting" || selected.state === "blocked" ? (
-              <T>Waiting</T>
-            ) : selected.state === "done" ? (
-              <T>Done</T>
+            {pick.kind === "ready" ? (
+              <StateLabel state={pick.row.state} />
+            ) : pick.kind === "archived" ? (
+              <T>Archived</T>
+            ) : pick.kind === "gone" ? (
+              <T>Gone</T>
             ) : (
-              <T>Not collected yet</T>
+              <T>No thread</T>
             )}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <DestinationButton label={<T>Open in Orca</T>} />
-            <DestinationButton label={<T>Open as thread</T>} />
+            {pick.kind === "ready" ? (
+              <Button
+                variant="outline"
+                size="sm-touch"
+                render={
+                  <Link
+                    to="/$environmentId/$threadId"
+                    params={{
+                      environmentId: pick.thread.environmentId,
+                      threadId: pick.thread.threadId,
+                    }}
+                  />
+                }
+              >
+                <T>Open thread</T>
+              </Button>
+            ) : (
+              <DisabledButton label={<T>Open thread</T>} />
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm-touch"
+              disabled={!openable}
+              onClick={onPopOut}
+            >
+              <T>Open in new window</T>
+            </Button>
           </div>
-          <p className="mt-2 text-xs text-arch-forest/75">
-            <T>A safe destination is not collected yet.</T>
-          </p>
+          {!openable ? (
+            <p className="mt-2 text-xs text-arch-forest/75">
+              {pick.kind === "none" ? (
+                <T>Pick a thread to open it.</T>
+              ) : pick.kind === "loading" ? (
+                <T>Reading threads…</T>
+              ) : (
+                <T>This thread cannot be opened. Pick another.</T>
+              )}
+            </p>
+          ) : null}
         </div>
       </div>
       <MessageComposer
         project={project.key}
-        canSend={selected !== undefined}
-        available={action.available}
-        pending={action.pending}
-        run={action.run}
+        pick={pick}
+        available={send.available}
+        pending={send.pending}
+        run={send.run}
       />
     </article>
   );
 }
 
-function DestinationButton({ label }: { readonly label: ReactNode }) {
+function CandidateItem({
+  candidate,
+  now,
+}: {
+  readonly candidate: ForemanThreadRow;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  return (
+    <SelectItem value={threadValue(candidate)}>
+      <span className="grid min-w-0">
+        <span className="truncate" translate="no">
+          {candidate.title}
+        </span>
+        <span className="truncate text-xs text-muted-foreground" translate="no">
+          {candidate.projectName} · {candidate.environmentLabel} · {candidate.provider} ·{" "}
+          {candidate.model} ·{" "}
+          {formatRelativeTimeLabel(new Date(candidate.updatedAt).toISOString(), now, m)}
+        </span>
+      </span>
+    </SelectItem>
+  );
+}
+
+function PickNotice({
+  pick,
+  candidates,
+}: {
+  readonly pick: ForemanPick;
+  readonly candidates: ForemanCandidates;
+}) {
+  if (pick.kind === "none") {
+    return (
+      <p className="mt-2 text-sm text-arch-forest/75">
+        {candidates.rows.length === 0 ? (
+          <T>This app has no threads to pick yet. Start one, then pick it here.</T>
+        ) : candidates.scope === "all" ? (
+          <T>
+            No Foreman thread is picked. No app project matches this one, so every thread you can
+            operate is listed under All threads.
+          </T>
+        ) : (
+          <T>No Foreman thread is picked. Choose one above.</T>
+        )}
+      </p>
+    );
+  }
+  if (pick.kind === "gone") {
+    return (
+      <p role="status" className="mt-2 text-sm text-arch-gold">
+        <T>The picked thread was deleted or is gone. Choose another one above.</T>
+      </p>
+    );
+  }
+  if (pick.kind === "archived") {
+    return (
+      <p role="status" className="mt-2 text-sm text-arch-gold">
+        <T>The picked thread is archived. Choose another one above.</T>
+      </p>
+    );
+  }
+  return null;
+}
+
+function DisabledButton({ label }: { readonly label: ReactNode }) {
   return (
     <Button type="button" variant="outline" size="sm-touch" disabled>
       {label}
@@ -178,39 +334,43 @@ function DestinationButton({ label }: { readonly label: ReactNode }) {
 
 function MessageComposer({
   project,
-  canSend,
+  pick,
   available,
   pending,
   run,
 }: {
   readonly project: string;
-  readonly canSend: boolean;
+  readonly pick: ForemanPick;
   readonly available: boolean;
   readonly pending: boolean;
-  readonly run: ReturnType<typeof useForemanSendAction>["run"];
+  readonly run: FactoryAction<ForemanSendInput, ForemanSendResult>["run"];
 }) {
   const gt = useGT();
   const [text, setText] = useState("");
   const [steer, setSteer] = useState(false);
   const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<"sent" | "failed" | null>(null);
+  const [feedback, setFeedback] = useState<"sent" | "failed" | "invalid" | null>(null);
   const textId = useId();
   const steerId = useId();
   const steerLabelId = useId();
+  const canSend = pick.kind === "ready";
+  const working = pick.kind === "ready" && pick.row.state === "working";
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const message = text.trim();
     if (!available || pending || sending || !canSend || message === "") return;
     setSending(true);
-    const result = await run({ project, text: message, ...(steer ? { steer: true } : {}) }).catch(
-      () => ({ ok: false as const, reason: "failed" as const }),
-    );
+    const result = await run({
+      project,
+      text: message,
+      ...(steer && working ? { steer: true } : {}),
+    }).catch(() => ({ ok: false as const, reason: "failed" as const }));
     setSending(false);
     if (result.ok) {
       setText("");
       setFeedback("sent");
     } else {
-      setFeedback("failed");
+      setFeedback(result.reason === "invalid-text" ? "invalid" : "failed");
     }
   };
 
@@ -239,11 +399,12 @@ function MessageComposer({
         }}
         placeholder={gt`Write a message…`}
       />
-      <div className="mt-2 flex min-h-11 items-center gap-3">
+      <div className="mt-2 flex min-h-11 flex-wrap items-center gap-3">
         <Switch
           id={steerId}
           aria-labelledby={steerLabelId}
-          checked={steer}
+          checked={steer && working}
+          disabled={!working}
           onCheckedChange={setSteer}
         />
         <label id={steerLabelId} htmlFor={steerId} className="min-h-11 cursor-pointer py-2 text-sm">
@@ -258,9 +419,36 @@ function MessageComposer({
           {pending || sending ? <T>Sending…</T> : <T>Send message</T>}
         </Button>
       </div>
-      {!available ? (
+      {!working ? (
+        <p className="mt-1 text-xs text-arch-forest/75">
+          <T>
+            Steering is only possible while the Foreman is working. Otherwise the message is its
+            next turn.
+          </T>
+        </p>
+      ) : steer ? (
+        <p className="mt-1 text-xs text-arch-forest/75">
+          <T>
+            Steer asks the running turn to take the message now. If the provider cannot, it waits
+            its turn.
+          </T>
+        </p>
+      ) : (
+        <p className="mt-1 text-xs text-arch-forest/75">
+          <T>The message waits for the running turn to finish.</T>
+        </p>
+      )}
+      {!canSend ? (
         <p className="mt-1 text-sm text-arch-forest/75">
-          <T>Message delivery is not collected yet.</T>
+          <T>Pick a Foreman thread to send it a message.</T>
+        </p>
+      ) : !available ? (
+        <p className="mt-1 text-sm text-arch-forest/75">
+          <T>This connection cannot send messages.</T>
+        </p>
+      ) : feedback === "invalid" ? (
+        <p role="status" className="mt-1 text-sm text-arch-gold">
+          <T>A message needs some text, no NUL characters, and at most 4000 characters.</T>
         </p>
       ) : feedback === "failed" ? (
         <p role="status" className="mt-1 text-sm text-arch-gold">
@@ -275,8 +463,67 @@ function MessageComposer({
   );
 }
 
+function ForemanEntry({
+  project,
+  now,
+  save,
+  send,
+}: {
+  readonly project: FactoryProject;
+  readonly now: number;
+  readonly save: FactoryAction<{
+    readonly project: string;
+    readonly thread: FactoryForemanThread | null;
+  }>;
+  readonly send: FactoryAction<ForemanSendInput, ForemanSendResult>;
+}) {
+  const m = useMessages();
+  const shells = useVisibleThreadShells();
+  const appProjects = useProjects();
+  const environments = useEnvironmentIdentities();
+  const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const { pick, ref } = useForemanPick(project.key);
+  const items = useThreadVisibleTurnItems(pick.kind === "ready" ? ref : null);
+  const reply = pick.kind === "ready" ? latestAssistantReply(items) : null;
+  const candidates = foremanCandidates(shells, appProjects, project, {
+    operable,
+    environmentLabel: (environmentId) =>
+      environments.find((environment) => environment.environmentId === environmentId)?.label ?? "",
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes an Orca-era choice from browser storage
+  useEffect(() => {
+    try {
+      localStorage.removeItem(legacyStorageKey(project.key));
+    } catch {
+      // Browser storage may be unavailable; the old key then stays unread.
+    }
+  }, [project.key]);
+
+  return (
+    <ForemanEntryView
+      project={project}
+      candidates={candidates}
+      pick={pick}
+      reply={reply}
+      now={now}
+      canPick={save.available && !save.pending}
+      onPick={(thread) => void save.run({ project: project.key, thread })}
+      onPopOut={() => {
+        if (ref !== null) popOutThread(ref, m);
+      }}
+      send={{
+        ...send,
+        // The thread's own environment decides, not the Mac the factory page reads.
+        available:
+          send.available && pick.kind === "ready" && operable.has(pick.thread.environmentId),
+      }}
+    />
+  );
+}
+
 export function ForemanPanel({ status, now }: PanelProps) {
-  const action = useForemanSendAction();
+  const send = useForemanSendAction();
+  const save = useSaveForemanThreadAction();
   return (
     <Section id="foreman" label={<T>Foreman</T>}>
       {status.projects.length === 0 ? (
@@ -284,33 +531,12 @@ export function ForemanPanel({ status, now }: PanelProps) {
           <p className="text-sm text-arch-forest/75">
             <T>No projects are listed yet.</T>
           </p>
-          <MessageComposer
-            project=""
-            canSend={false}
-            available={action.available}
-            pending={action.pending}
-            run={action.run}
-          />
         </div>
       ) : (
         <div className="mt-4 space-y-5">
           {status.projects.map((project) => (
-            <ForemanEntry
-              key={project.key}
-              status={status}
-              project={project}
-              now={now}
-              action={action}
-            />
+            <ForemanEntry key={project.key} project={project} now={now} save={save} send={send} />
           ))}
-          {status.omitted.agents > 0 ? (
-            <p className="border-t border-arch-gold pt-3 text-sm text-arch-forest/75">
-              <T>
-                The chat list is capped. <Var>{status.omitted.agents}</Var> chats were left out of
-                this reading.
-              </T>
-            </p>
-          ) : null}
         </div>
       )}
     </Section>

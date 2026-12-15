@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { FactoryActionError } from "@t3tools/contracts";
+import { type FactoryActionError, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -22,25 +22,6 @@ import {
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
 import * as FactoryActions from "./FactoryActions.ts";
 
-const FOREMAN = "11111111-1111-4111-8111-111111111111";
-const ELSEWHERE = "22222222-2222-4222-8222-222222222222";
-const TERMINAL = "33333333-3333-4333-8333-333333333333";
-const REMOTE = "44444444-4444-4444-8444-444444444444";
-
-const agent = (orcaSessionId: string, repo: string, kind = "chat", hostId = "local") => ({
-  orcaSessionId,
-  repo,
-  kind,
-  hostId,
-  state: "working",
-  updatedAt: 1,
-});
-const AGENTS = [
-  agent(FOREMAN, "synthetic-almanac"),
-  agent(ELSEWHERE, "synthetic-orchard"),
-  agent(TERMINAL, "synthetic-almanac", "terminal"),
-  agent(REMOTE, "synthetic-almanac", "chat", "synthetic-host"),
-];
 const ok = <A>(value: A) => ({ ok: true as const, value });
 // The workflow's own writer makes the document, so the keys here are the keys it gives.
 const built = buildStatus({
@@ -50,20 +31,15 @@ const built = buildStatus({
     { key: "synthetic-almanac", name: "Almanac", repo: "example-org/synthetic-almanac" },
     { key: "synthetic-orchard", name: "Orchard", repo: "example-org/synthetic-orchard" },
   ]),
-  agents: ok(AGENTS),
+  agents: ok([]),
   workers: ok([]),
   worktrees: ok([]),
   runs: ok([]),
   crews: { source: { ok: true, at: 1, errorCategory: null }, from: "probe", rows: [] },
   pullRequests: new Map(),
 });
-const keyAt = (index: number) => built.agents[index]!.key;
 const STATUS = {
   ...built,
-  foremen: [
-    { project: "synthetic-almanac", agentKey: keyAt(0) },
-    { project: "synthetic-orchard", agentKey: null },
-  ],
   needsYou: [
     { key: "decision-1", kind: "decision", choices: ["Provider A", "Provider B"] },
     { key: "top-up-1", kind: "top-up", choices: ["Done"] },
@@ -81,11 +57,7 @@ const withActions = <A, E>(
   programs?: Programs,
 ) => {
   const calls: Array<readonly [string, ReadonlyArray<string>]> = [];
-  const answer: Programs = (program) =>
-    Effect.succeed({
-      ok: true,
-      stdout: program === "probe" ? PROBE : JSON.stringify({ result: { agents: AGENTS } }),
-    });
+  const answer: Programs = () => Effect.succeed({ ok: true, stdout: PROBE });
   const layerDatabase = NodeSqliteClient.layer({ filename: ":memory:" });
   const layerPrograms = Layer.succeed(FactoryActions.FactoryPrograms, {
     run: (program, args) => {
@@ -123,47 +95,79 @@ const stored = (key: string) =>
 const reasonOf = <A, R>(effect: Effect.Effect<A, FactoryActionError, R>) =>
   Effect.map(Effect.flip(effect), ({ reason }) => reason);
 
-it.effect(
-  "checklist 3: sends the message whole to the Foreman's chat, and steers only if asked",
-  () =>
-    withActions((calls) =>
-      Effect.gen(function* () {
-        const actions = yield* FactoryActions.FactoryActions;
-        const text = '--now $(touch /tmp/x); `id` "quoted"\nsecond line';
-        yield* actions.foremanSend({ project: "synthetic-almanac", text });
-        yield* actions.foremanSend({ project: "synthetic-almanac", text: "Go", steer: true });
-        const to = `orca_session_id:${FOREMAN}`;
-        assert.deepEqual(
-          calls.filter(([, args]) => args[1] === "send"),
-          [
-            ["orca", ["agent", "send", to, `--text=${text}`, "--json"]],
-            ["orca", ["agent", "send", to, "--text=Go", "--now", "--json"]],
-          ],
-        );
-      }),
-    ),
-);
-
-it.effect("checklist 3: sends nothing to a project or chat outside the current status", () =>
-  withActions((calls) =>
+it.effect("checklist 3: remembers each project's Foreman thread and lets it be cleared", () =>
+  withActions(() =>
     Effect.gen(function* () {
       const actions = yield* FactoryActions.FactoryActions;
-      const refused = [
-        { project: "unknown" },
-        { project: "synthetic-orchard" },
-        { project: "synthetic-almanac", agentKey: "unknown" },
-        // Another project's chat, a terminal, and a chat on another host.
-        { project: "synthetic-almanac", agentKey: keyAt(1) },
-        { project: "synthetic-almanac", agentKey: keyAt(2) },
-        { project: "synthetic-almanac", agentKey: keyAt(3) },
-      ];
-      for (const target of refused) {
-        assert.equal(
-          yield* reasonOf(actions.foremanSend({ ...target, text: "Go" })),
-          "not-current",
-        );
-      }
-      assert.isFalse(calls.some(([, args]) => args[1] === "send"));
+      const thread = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
+      assert.deepEqual(yield* actions.foremanThreads(), {});
+      yield* actions.saveForemanThread({ project: "synthetic-almanac", thread });
+      yield* actions.saveForemanThread({
+        project: "synthetic-orchard",
+        thread: { ...thread, threadId: ThreadId.make("synthetic-other") },
+      });
+      yield* actions.saveForemanThread({
+        project: "synthetic-almanac",
+        thread: { ...thread, threadId: ThreadId.make("synthetic-second") },
+      });
+      assert.deepEqual(yield* actions.foremanThreads(), {
+        "synthetic-almanac": { ...thread, threadId: ThreadId.make("synthetic-second") },
+        "synthetic-orchard": { ...thread, threadId: ThreadId.make("synthetic-other") },
+      });
+      yield* actions.saveForemanThread({ project: "synthetic-almanac", thread: null });
+      assert.deepEqual(yield* stored("factory.foremanThreads"), {
+        "synthetic-orchard": { ...thread, threadId: ThreadId.make("synthetic-other") },
+      });
+    }),
+  ),
+);
+
+it.effect("checklist 3: drops a bad stored pick on read and keeps the others", () =>
+  withActions(() =>
+    Effect.gen(function* () {
+      const actions = yield* FactoryActions.FactoryActions;
+      const good = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
+      yield* put("factory.foremanThreads", {
+        "synthetic-almanac": good,
+        "synthetic-orchard": { environmentId: " ", threadId: "synthetic-thread" },
+        "synthetic-other": { environmentId: "synthetic-environment", threadId: "bad\0id" },
+        "synthetic-third": "not a pick",
+      });
+      assert.deepEqual(yield* actions.foremanThreads(), { "synthetic-almanac": good });
+      yield* actions.saveForemanThread({
+        project: "synthetic-orchard",
+        thread: {
+          environmentId: EnvironmentId.make("synthetic-environment"),
+          threadId: ThreadId.make("synthetic-second"),
+        },
+      });
+      assert.deepEqual(yield* stored("factory.foremanThreads"), {
+        "synthetic-almanac": good,
+        "synthetic-orchard": { ...good, threadId: "synthetic-second" },
+      });
+    }),
+  ),
+);
+
+it.effect("checklist 3: saves no Foreman thread for a project outside the current status", () =>
+  withActions(() =>
+    Effect.gen(function* () {
+      const actions = yield* FactoryActions.FactoryActions;
+      const thread = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
+      assert.equal(
+        yield* reasonOf(actions.saveForemanThread({ project: "unknown", thread })),
+        "not-current",
+      );
+      assert.isUndefined(yield* stored("factory.foremanThreads"));
     }),
   ),
 );
