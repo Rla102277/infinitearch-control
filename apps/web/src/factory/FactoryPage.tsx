@@ -159,6 +159,7 @@ function StatusText({ reading, now }: { readonly reading: FactoryReading; readon
   const m = useMessages();
   switch (reading.state) {
     case "waiting":
+      return <T>Reading status</T>;
     case "empty":
       return <T>Status not read yet</T>;
     case "failed":

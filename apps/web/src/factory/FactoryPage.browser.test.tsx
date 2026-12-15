@@ -31,7 +31,7 @@ const HEADINGS = [
 ] as const;
 
 const READINGS: ReadonlyArray<readonly [string, FactoryReading, string]> = [
-  ["waiting", { state: "waiting" }, "Status not read yet"],
+  ["waiting", { state: "waiting" }, "Reading status"],
   ["empty", { state: "empty" }, "Status not read yet"],
   ["failed", { state: "failed" }, "Status could not be read"],
   ["unreadable", { state: "unreadable", paths: ["sources.agents"] }, "Status could not be read"],
@@ -95,8 +95,10 @@ describe("Factory page", () => {
     );
     await expect.element(screen.getByText(/Out of date/)).toBeVisible();
     await expect.element(screen.getByText("This Mac did not answer just now.")).toBeVisible();
-    await expect
-      .element(screen.getByRole("heading", { level: 2, name: "Jobs", exact: true }))
-      .toBeVisible();
+    for (const heading of HEADINGS) {
+      await expect
+        .element(screen.getByRole("heading", { level: 2, name: heading, exact: true }).first())
+        .toBeVisible();
+    }
   });
 });

@@ -22204,6 +22204,7 @@
   "067fd1fbced5e0ea": "Out of date, a new one is due every two minutes.",
   "04e8c1ed53e137d8": "This Mac did not answer just now.",
   "b4dc6aceef5bb190": "Read again",
+  "62a38932804fcd1f": "Reading status",
   "6c758e935a31646f": "Status not read yet",
   "a853873c02f30020": "Status could not be read",
   "162c28447b54ab53": [
@@ -23012,6 +23013,8 @@
   "d6013a8a226b1a9b": "Spec chat",
   "8907d446583af70b": "No specs yet. Drafts and sent specs appear here once a project is listed.",
   "aeb3e97bdc42aa73": "Team",
+  "886eda8ce0d5b4f0": "No seats yet. Seats appear here once the team roster is saved.",
+  "ab6786757e61c20b": "The team roster has no seats. Seats appear here once one is added to it.",
   "c2eb583543387106": "Teammates and subagents",
   "e29d54239288a4ee": "Busy",
   "26ebf66d1cef18d6": "Idle",
