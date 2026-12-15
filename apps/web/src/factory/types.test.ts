@@ -136,6 +136,7 @@ const input = {
   runs: reading([{ id: "run_internal1", objective: "Wave 2 panels" }]),
   crews: {
     source: { ok: true, at: NOW, errorCategory: null },
+    from: "probe" as const,
     rows: [],
   },
   pullRequests: new Map([[project.key, reading([pullRequest(1)])]]),
@@ -191,6 +192,43 @@ describe("decodeFactoryStatus", () => {
     const result = decodeFactoryStatus(JSON.stringify({ ...buildStatus(input), schemaVersion: 2 }));
     expect(Result.isFailure(result) && result.failure).toEqual(["schemaVersion"]);
   });
+
+  it("refuses a time that no date can hold", () => {
+    const status = { ...buildStatus(input), capturedAt: 8_640_000_000_000_001 };
+    const result = decodeFactoryStatus(JSON.stringify(status));
+    expect(Result.isFailure(result) && result.failure).toEqual(["capturedAt"]);
+  });
+
+  it.each(["javascript:alert(1)", "http://example.org", "//example.org", "https://"])(
+    "refuses the link %j wherever the page could open it",
+    (url) => {
+      const shots = { w1440: url, w768: url, w390: url };
+      const status = buildStatus(input);
+      const result = decodeFactoryStatus(
+        JSON.stringify({
+          ...status,
+          projects: [{ ...status.projects[0], links: { guide: url, board: url, spec: url } }],
+          needsYou: [
+            { key: "k", kind: "top-up", title: "T", project: null, since: NOW, choices: [], url },
+          ],
+          bakeOffs: [
+            {
+              key: "k",
+              project: "p",
+              title: "T",
+              briefUrl: url,
+              builds: { done: 0, total: 0 },
+              judged: 0,
+              pairs: [{ direction: "d", a: shots, b: shots, pick: null }],
+              overallPick: null,
+              revealedKey: null,
+            },
+          ],
+        }),
+      );
+      expect(Result.isFailure(result) && result.failure).toHaveLength(11);
+    },
+  );
 });
 
 describe("buildStatus", () => {
@@ -206,6 +244,7 @@ describe("buildStatus", () => {
       runs: reading([{ id: "run_internal1", objective: `o ${secret}` }]),
       crews: {
         source: { ok: true, at: NOW, errorCategory: null },
+        from: "probe",
         rows: [{ id: "codex", crew: `Codex ${secret}`, status: "capped", detail: `d ${secret}` }],
       },
       pullRequests: new Map([
@@ -215,6 +254,31 @@ describe("buildStatus", () => {
     const text = JSON.stringify(decoded(status));
     expect(text).not.toContain(secret.slice(0, 12));
     expect(text).not.toMatch(/internal|Users|someone|55555555/);
+  });
+
+  it("leaves out a pull request whose number the page could not show", () => {
+    const odd = [pullRequest(-1), pullRequest(1.5), pullRequest(Number.NaN), pullRequest(7)];
+    const status = buildStatus({ ...input, pullRequests: new Map([[project.key, reading(odd)]]) });
+    expect(decoded(status).projects[0]?.pullRequests.map((row) => row.number)).toEqual([7]);
+  });
+
+  it("scrubs crews from the probe and from the last document alike", () => {
+    const secret = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_");
+    const row = {
+      id: `i ${secret}`,
+      crew: `c ${secret}`,
+      name: `n ${secret}`,
+      status: "capped",
+      state: `s ${secret}`,
+      detail: `d ${secret}`,
+      checkedAt: NOW,
+      resetsAt: null,
+    };
+    for (const from of ["probe", "document"] as const) {
+      const status = buildStatus({ ...input, crews: { ...input.crews, from, rows: [row] } });
+      expect(decoded(status).crews).toHaveLength(1);
+      expect(JSON.stringify(status)).not.toContain(secret.slice(0, 12));
+    }
   });
 
   describe("workers", () => {
@@ -387,6 +451,15 @@ describe("scrub", () => {
     [["xoxb", "12345", "hunter2hunter2"].join("-"), "hunter2"],
     [["eyJhbGciOiJI", "eyJzdWIiOiIx", "hunter2hunter2"].join("."), "hunter2"],
     ["q8Zt0Lr5Vw2Xy7Bn4Mk9Pd3Sf6Gh1Jc", "q8Zt0Lr5"],
+    ["key=hunter2", "hunter2"],
+    ["OPENAI_KEY=hunter2", "hunter2"],
+    ["Authorization: token hunter2", "hunter2"],
+    ["authorization: Basic hunter2", "hunter2"],
+    ['"Authorization": "token hunter2"', "hunter2"],
+    ["https://hooks.host.example/services/T0/B0/hunter2", "hunter2"],
+    ["https://host.example/hooks/hunter2", "hunter2"],
+    ["https://host.example/api/webhooks/12/hunter2", "hunter2"],
+    ["hooks.host.example/services/T0/B0/hunter2", "hunter2"],
     ["mail someone@host.example", "someone"],
     ["see /Users/someone/Code/x", "someone"],
     ["-----BEGIN RSA PRIVATE KEY-----\nhunter2\n-----END RSA PRIVATE KEY-----", "hunter2"],
@@ -397,6 +470,9 @@ describe("scrub", () => {
   it("keeps ordinary prose on one line and cuts it to length without splitting a character", () => {
     expect(scrub("Merged #12,\n then  ran `vp run check`.", 280)).toBe(
       "Merged #12, then ran `vp run check`.",
+    );
+    expect(scrub("Fixed src/hooks/useNowMinute.ts:12, the keyboard: done", 280)).toBe(
+      "Fixed src/hooks/useNowMinute.ts:12, the keyboard: done",
     );
     const cut = scrub("\u{1F3DB}".repeat(300), 280);
     expect(cut.length).toBeLessThanOrEqual(280);
@@ -506,11 +582,12 @@ describe("writeStatusFile", () => {
     const home = temporaryHome();
     const directory = NodePath.join(home, ".infinitearch", "factory");
     const file = NodePath.join(directory, "status.json");
-    NodeFS.mkdirSync(directory, { recursive: true });
+    NodeFS.mkdirSync(directory, { recursive: true, mode: 0o755 });
     NodeFS.writeFileSync(file, "old", { mode: 0o644 });
     await writeStatusFile(home, { fresh: true });
     expect(NodeFS.readFileSync(file, "utf8")).toBe('{"fresh":true}');
     expect(NodeFS.statSync(file).mode & 0o777).toBe(0o600);
+    expect(NodeFS.statSync(directory).mode & 0o777).toBe(0o700);
     expect(NodeFS.readdirSync(directory)).toEqual(["status.json"]);
   });
 });
@@ -560,6 +637,7 @@ describe("the real snapshot on this Mac", () => {
           runs: reading(raw.runs),
           crews: {
             source: { ok: true, at: raw.capturedAt, errorCategory: null },
+            from: "probe",
             rows: raw.crews,
           },
           pullRequests: new Map(keys.map((key, index) => [`p${index}`, reading(raw.prs[key])])),

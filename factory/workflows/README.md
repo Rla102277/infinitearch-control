@@ -41,6 +41,9 @@ The first run comes 2 minutes later. Its runs end as skipped, so the run list le
 | `gh pr list`, for each listed project          | every run                                           |
 | `factory-probe`, from the agent kit            | every 15 minutes, one tiny paid prompt to each crew |
 
+The probe runs from `~/Code/infinitearch-agent-kit/bin`, a folder your own account can write to, which
+is acceptable on a Mac with one user.
+
 A worker that is still open is flagged as stalled after 30 minutes without an update.
 
 A source that fails is marked in the document with a category. Its error text is never kept.

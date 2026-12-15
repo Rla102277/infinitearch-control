@@ -8,8 +8,10 @@ import * as SchemaIssue from "effect/SchemaIssue";
 const { optionalKey, NullOr, Literals } = Schema;
 const Text = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-/** Milliseconds since 1970. */
-const Instant = Count;
+/** Milliseconds since 1970, up to the last moment a `Date` can hold. */
+const Instant = Count.check(Schema.isLessThanOrEqualTo(8_640_000_000_000_000));
+/** An address the page may open or show. */
+const Link = Schema.String.check(Schema.isPattern(/^https:\/\/[^\s/]/));
 /** A short hash that names a row between readings. Orca's and T3's own ids never enter the file. */
 const RowKey = Schema.String;
 const Wave = NullOr(Count);
@@ -142,7 +144,7 @@ const Project = Schema.Struct({
   /** Every merge of the last 14 days, counted before `pullRequests` is cut to size. */
   mergesByDay: Schema.Array(Schema.Struct({ day: Text, count: Count })),
   knownFindings: optionalKey(Count),
-  links: optionalKey(Schema.Struct({ guide: Text, board: Text, spec: Text })),
+  links: optionalKey(Schema.Struct({ guide: Link, board: Link, spec: Link })),
 });
 
 const Foreman = Schema.Struct({ project: Text, agentKey: NullOr(RowKey) });
@@ -179,16 +181,16 @@ const NeedsYou = Schema.Struct({
   since: Instant,
   /** Empty when it is answered elsewhere, at `url`. */
   choices: Schema.Array(Text),
-  url: NullOr(Text),
+  url: NullOr(Link),
 });
 
-const Shots = Schema.Struct({ w1440: Text, w768: Text, w390: Text });
+const Shots = Schema.Struct({ w1440: Link, w768: Link, w390: Link });
 
 const BakeOff = Schema.Struct({
   key: RowKey,
   project: Text,
   title: Text,
-  briefUrl: Text,
+  briefUrl: Link,
   builds: Schema.Struct({ done: Count, total: Count }),
   judged: Count,
   pairs: Schema.Array(

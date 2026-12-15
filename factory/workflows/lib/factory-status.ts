@@ -39,9 +39,17 @@ const SECRETS: ReadonlyArray<readonly [RegExp, string]> = [
   // The credentials and the query of an address, where sign-in codes travel.
   [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1"],
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s?#"']*)[?#][^\s"']*/gi, "$1"],
+  // The path of a webhook is its password: all of it in an address, else what is no file name.
+  [/(:\/\/[^\s"']*?\/(?:services|hooks|webhooks)\/)[^\s"']+/gi, "$1[redacted]"],
+  [
+    /(\/(?:services|hooks|webhooks)\/)(?=[^\s"']*\d)(?![^\s"']*\.[a-z]{1,5}\b)[^\s"']+/gi,
+    "$1[redacted]",
+  ],
+  // A header names its scheme before the secret, and the scheme can be any word.
+  [/authorization["']? ?[:=] ?["']?[\w-]+ [^\s"',;]+/gi, "[redacted]"],
   [/\b(?:bearer|basic)\s+[^\s"',;]+/gi, "[redacted]"],
   [
-    /(?:api[_-]?key|token|secret|passw(?:or)?d|pwd|credential|authorization|cookie)[\w-]{0,60}["']? ?[:=] ?(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi,
+    /(?:api[_-]?key|keys?(?![a-z])|token|secret|passw(?:or)?d|pwd|credential|authorization|cookie)[\w-]{0,60}["']? ?[:=] ?(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi,
     "[redacted]",
   ],
   [
@@ -81,9 +89,11 @@ const keyOf = (id: unknown) =>
   NodeCrypto.createHash("sha256").update(String(id)).digest("hex").slice(0, 12);
 const oneOf = <const A extends string>(allowed: ReadonlyArray<A>, value: unknown) =>
   allowed.find((word) => word === value) ?? ("unknown" as const);
+/** The last moment a `Date` can hold. */
+const LATEST_DATE = 8_640_000_000_000_000;
 const instant = (value: unknown) => {
   const at = typeof value === "string" ? Date.parse(value) : Number(value);
-  return Number.isFinite(at) && at > 0 ? Math.trunc(at) : 0;
+  return at > 0 && at <= LATEST_DATE ? Math.trunc(at) : 0;
 };
 const waveOf = (text: unknown) => {
   const found = /\bwave[-_ ]?(\d{1,2})(?!\d)/i.exec(typeof text === "string" ? text : "");
@@ -290,7 +300,16 @@ const runRow = (row: Row) => ({
   wave: waveOf(row.objective),
 });
 
-const crewState = (status: unknown, detail: string) => {
+const CREW_STATES = [
+  "live",
+  "capped",
+  "needs-sign-in",
+  "needs-top-up",
+  "not-installed",
+  "off-team",
+] as const;
+
+const crewState = (status: unknown, detail: string): (typeof CREW_STATES)[number] | "error" => {
   if (status === "live") return "live";
   // The probe reports an empty balance as capped, and only a top-up ends that one.
   if (status === "capped") return /\b402\b|balance/i.test(detail) ? "needs-top-up" : "capped";
@@ -311,6 +330,16 @@ const crewRow = (row: Row, checkedAt: number) => {
   };
 };
 
+/** A crew from the last document, cleaned again: the store may hold what someone else put there. */
+const keptCrewRow = (row: Row): ReturnType<typeof crewRow> => ({
+  id: scrub(row.id, 40),
+  name: scrub(row.name, 60),
+  state: CREW_STATES.find((state) => state === row.state) ?? "error",
+  detail: scrub(row.detail, 180),
+  checkedAt: instant(row.checkedAt),
+  resetsAt: null,
+});
+
 const localDay = (at: number) => {
   const date = new Date(at);
   const two = (part: number) => String(part).padStart(2, "0");
@@ -323,8 +352,9 @@ const projectRow = (
   now: number,
 ) => {
   const pullRequests = rowsOf(reading)
+    .filter(({ number }) => Number.isSafeInteger(number) && number >= 0)
     .map((row) => ({
-      number: Number(row.number),
+      number: row.number,
       title: scrub(row.title, 120),
       state: row.state === "MERGED" ? "merged" : "open",
       draft: row.isDraft === true,
@@ -350,12 +380,10 @@ const projectRow = (
   };
 };
 
-type CrewRow = ReturnType<typeof crewRow>;
-
 interface Crews {
   readonly source: SourceHealth;
-  /** As the probe printed them, or as the last document kept them. */
-  readonly rows: ReadonlyArray<Row | CrewRow>;
+  readonly from: "probe" | "document";
+  readonly rows: ReadonlyArray<Row>;
 }
 
 export interface StatusInput {
@@ -411,7 +439,9 @@ const assemble = (input: StatusInput) => {
     runs: rowsOf(input.runs).map(runRow),
     crews: input.crews.rows
       .slice(0, 20)
-      .map((row) => ("checkedAt" in row ? (row as CrewRow) : crewRow(row, input.crews.source.at))),
+      .map((row) =>
+        input.crews.from === "probe" ? crewRow(row, input.crews.source.at) : keptCrewRow(row),
+      ),
     projects,
   };
 };
@@ -578,8 +608,8 @@ const factoryFolder = (home: string) => NodePath.join(home, ".infinitearch", "fa
 const lastCrews = (previous: unknown, now: number): Crews => {
   const status = previous as Partial<Status> | null | undefined;
   return status?.schemaVersion === 1 && Array.isArray(status.crews) && status.sources !== undefined
-    ? { source: status.sources.crews, rows: status.crews }
-    : { source: health(failed("failed"), now), rows: [] };
+    ? { source: status.sources.crews, from: "document", rows: status.crews }
+    : { source: health(failed("failed"), now), from: "document", rows: [] };
 };
 
 /** Reads every source. One that fails says so in the document and never rejects. */
@@ -599,7 +629,8 @@ export const collectStatus = async (options: {
     if (!probeDue) return last;
     const probed = await readRows(run, "probe", [], (output) => output);
     // After a failed probe the last answers stay, each with the time it was given.
-    return { source: health(probed, now), rows: probed.ok ? probed.value : last.rows };
+    const source = health(probed, now);
+    return probed.ok ? { source, from: "probe", rows: probed.value } : { ...last, source };
   };
   const readAllPullRequests = async () => {
     const readings = new Map<string, Reading<ReadonlyArray<RawPullRequest>>>();
