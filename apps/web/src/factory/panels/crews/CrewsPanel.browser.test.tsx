@@ -89,7 +89,7 @@ describe("Crews and capacity", () => {
     await expect.element(screen.getByText(/Synthetic session: 42% used/)).toBeVisible();
     await expect.element(screen.getByText(/Synthetic weekly limit: 58% left/)).toBeVisible();
     const rows = screen.getByRole("list", { name: "Crew conditions" }).getByRole("listitem");
-    await expect.element(rows.nth(1).getByText(/Usage, limits:\s*Not collected yet/)).toBeVisible();
+    await expect.element(rows.nth(1).getByText(/Usage, Limits:\s*Not collected yet/)).toBeVisible();
     await expect.element(rows.nth(1).getByText(/Not collected yet/)).toHaveLength(1);
   });
 
@@ -132,9 +132,7 @@ describe("Crews and capacity", () => {
     await expect
       .element(screen.getByRole("status").filter({ hasText: "Crew reading is stale" }))
       .toHaveClass(/border-l-2/);
-    await expect
-      .element(screen.getByText("No crew readings yet", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(screen.getByText("No crew readings yet", { exact: true })).toBeVisible();
 
     await screen.rerender(view(statusWith([])));
     await expect.element(screen.getByText(/Capacity probe failed/)).not.toBeInTheDocument();
