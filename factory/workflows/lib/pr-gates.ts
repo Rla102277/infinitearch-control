@@ -90,7 +90,7 @@ export const parseLatestGateComment = (
   const securityWord = match[4]!;
   const designWord = match[5]!;
   const qaWord = match[6]!;
-  const spineWord = match[7]!.toLowerCase();
+  const spineWord = match[7]!;
 
   const verdict: GateVerdict =
     verdictWord === "PASS" ? "pass" : verdictWord === "FAIL" ? "fail" : "pending";

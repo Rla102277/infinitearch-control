@@ -69,6 +69,19 @@ describe("factory PR gates", () => {
     });
   });
 
+  it("treats uppercase spine values as false", () => {
+    const gates = parseLatestGateComment(
+      [
+        {
+          body: "factory-gates: builder=claude reviewer=grok verdict=PASS security=PASS design=PASS qa=PASS spine=YES",
+          author: { login: "Rla102277" },
+        },
+      ],
+      "Rla102277",
+    );
+    expect(gates?.spine).toBe(false);
+  });
+
   it("ignores minimized and forged comments", () => {
     const gates = parseLatestGateComment(
       [

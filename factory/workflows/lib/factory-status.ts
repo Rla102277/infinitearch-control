@@ -658,30 +658,29 @@ const OPEN_PULL_REQUEST_FIELDS =
   "number,title,state,isDraft,createdAt,mergedAt,headRefName,comments,statusCheckRollup";
 const MERGED_PULL_REQUEST_FIELDS = "number,title,state,isDraft,createdAt,mergedAt,headRefName";
 
-const readPullRequests = async (
+export const readPullRequests = async (
   run: Run,
   { repo }: FactoryProject,
   now: number,
 ): Promise<Reading<ReadonlyArray<RawPullRequest>>> => {
   const since = new Date(now - MERGED_FOR_MS).toISOString().slice(0, 10);
-  const list = (args: ReadonlyArray<string>) =>
+  const list = (fields: string, args: ReadonlyArray<string>) =>
     readRows<RawPullRequest>(
       run,
       "gh",
-      [
-        "pr",
-        "list",
-        "--repo",
-        repo,
-        "--json",
-        args.includes("open") ? OPEN_PULL_REQUEST_FIELDS : MERGED_PULL_REQUEST_FIELDS,
-        ...args,
-      ],
+      ["pr", "list", "--repo", repo, "--json", fields, ...args],
       (output) => output,
     );
   const [open, merged] = await Promise.all([
-    list(["--state", "open", "--limit", "100"]),
-    list(["--state", "merged", "--limit", "500", "--search", `merged:>=${since}`]),
+    list(OPEN_PULL_REQUEST_FIELDS, ["--state", "open", "--limit", "100"]),
+    list(MERGED_PULL_REQUEST_FIELDS, [
+      "--state",
+      "merged",
+      "--limit",
+      "500",
+      "--search",
+      `merged:>=${since}`,
+    ]),
   ]);
   if (!open.ok) return open;
   if (!merged.ok) return merged;
