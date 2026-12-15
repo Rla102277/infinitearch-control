@@ -11,6 +11,8 @@ export const PROBE_EVERY_MS = 15 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 const MERGED_FOR_MS = 14 * DAY_MS;
+/** How long an open worker may go without an update before it counts as stalled. */
+const STALLED_AFTER_MS = 30 * 60_000;
 const MAX_PROJECTS = 12;
 const MAX_MESSAGE = 280;
 
@@ -155,12 +157,30 @@ const health = (reading: Reading<unknown>, at: number): SourceHealth => ({
 });
 const rowsOf = <A>(reading: Reading<ReadonlyArray<A>>) => (reading.ok ? reading.value : []);
 
-/** The project and worktree folders that a path such as `…/workspaces/<project>/<worktree>` ends in. */
-const placeOf = (workspace: unknown, projects: ReadonlyArray<FactoryProject>) => {
-  const parts = (typeof workspace === "string" ? workspace : "").split(/::|[/\\]/).filter(Boolean);
+const REF = /^refs\/heads\//;
+
+/**
+ * Where a worktree id such as `<repo id>::…/workspaces/<project>/<worktree>` points. Orca's list
+ * gives the label that agents carry too, and the branch. It drops a worktree once that is removed,
+ * and then only the folders are left to go by.
+ */
+const placeOf = (
+  id: unknown,
+  worktrees: ReadonlyMap<unknown, Row>,
+  projects: ReadonlyArray<FactoryProject>,
+) => {
+  const listed = worktrees.get(id);
+  const path = typeof id === "string" ? id.split("::")[1] : undefined;
+  // Scrubbed whole, so a home folder is gone before its name could pass for a project.
+  const folders = scrub(path, 1_000)
+    .split(/[/\\]/)
+    .filter((folder) => folder !== "" && folder !== "~");
+  const folder = folders.at(-1);
+  const branch = scrub(String(listed?.branch ?? "").replace(REF, ""), 80);
   return {
-    project: projectOf(parts.at(-2), projects),
-    worktree: orNull(scrub(parts.at(-1), 60)),
+    project: projectOf(listed?.isMainWorktree === true ? folder : folders.at(-2), projects),
+    worktree: orNull(scrub(listed?.displayName, 60) || scrub(folder, 60)),
+    ...(branch === "" ? {} : { branch }),
   };
 };
 const projectOf = (folder: unknown, projects: ReadonlyArray<FactoryProject>) => {
@@ -186,38 +206,81 @@ const agentRow = (row: Row, projects: ReadonlyArray<FactoryProject>) => ({
   updatedAt: instant(row.updatedAt),
 });
 
-const stageOf = (row: Row, waitsOnPerson: boolean) => {
-  if (row.state === "succeeded") return "done";
-  if (row.state === "failed" || row.state === "stopped") return row.state;
+/** The parts read of a `worker-list --full` row. Orca forgets most of them once a worker ends. */
+export interface RawWorker {
+  readonly dispatchId?: unknown;
+  readonly runId?: unknown;
+  readonly workerState?: unknown;
+  readonly resource?: { readonly worktreeId?: unknown } | null | undefined;
+  readonly projection?:
+    | {
+        readonly outcome?: unknown;
+        readonly provider?: { readonly id?: unknown; readonly model?: unknown } | null | undefined;
+        readonly workspace?: { readonly id?: unknown } | null | undefined;
+        readonly stage?: { readonly modelWait?: { readonly since?: unknown } } | undefined;
+        readonly liveness?: { readonly verdict?: unknown; readonly reason?: unknown } | undefined;
+        readonly evidence?: { readonly lastObservedAt?: unknown } | undefined;
+        readonly attention?: { readonly categories?: unknown } | undefined;
+      }
+    | undefined;
+}
+
+// These say how a worker stands and ask nothing of anyone.
+const DESCRIPTIVE: ReadonlyArray<unknown> = ["root_completion", "stale"];
+
+const stageOf = (row: RawWorker, waitsOnPerson: boolean) => {
+  const { workerState: state, projection } = row;
+  if (state === "succeeded") return "done";
+  if (state === "failed" || state === "stopped") return state;
   if (waitsOnPerson) return "needs-you";
-  if (row.liveness === "live" || row.outcome === "in_progress") return "building";
-  if (row.state === "ready" || row.state === "queued" || row.state === "pending") return "queued";
+  if (projection?.liveness?.verdict === "live" || projection?.outcome === "in_progress") {
+    return "building";
+  }
+  if (state === "ready" || state === "queued" || state === "pending") return "queued";
   return "unknown";
 };
 
-const workerRow = (row: Row, projects: ReadonlyArray<FactoryProject>) => {
-  const attention = (Array.isArray(row.attention) ? row.attention : [])
+const workerRow = (
+  row: RawWorker,
+  worktrees: ReadonlyMap<unknown, Row>,
+  projects: ReadonlyArray<FactoryProject>,
+  now: number,
+) => {
+  const { projection } = row;
+  const categories = projection?.attention?.categories;
+  const attention = (Array.isArray(categories) ? categories : [])
+    .filter((word) => !DESCRIPTIVE.includes(word))
     .slice(0, 4)
     .map((word) => scrub(word, 60));
   const stage = stageOf(row, attention.length > 0);
-  const liveness = oneOf(["live", "exited", "unverifiable"], row.liveness);
-  const [crew, model] = scrub(row.agent, 80).split("/", 2);
+  const liveness = oneOf(["live", "exited", "unverifiable"], projection?.liveness?.verdict);
+  // `liveness.observedAt` is when Orca looked, which is always now. This is when the worker last
+  // did something, or when the model it waits on went quiet.
+  const updatedAt = instant(
+    projection?.stage?.modelWait?.since ?? projection?.evidence?.lastObservedAt ?? 0,
+  );
+  const flag = () => {
+    if (stage === "failed") return "failed";
+    // A worker that ended is expected to be gone, so only an open one is flagged for it.
+    if (stage === "done" || stage === "stopped") return null;
+    // Orca calls a terminal unverifiable, no longer live, after the same 30 silent minutes.
+    if (projection?.liveness?.reason === "stale_status") return "stalled";
+    if (liveness === "unverifiable") return "unverifiable";
+    const quiet = updatedAt > 0 && now - updatedAt >= STALLED_AFTER_MS;
+    return liveness === "live" && quiet ? "stalled" : null;
+  };
   return {
     key: keyOf(row.dispatchId),
-    state: scrub(row.state, 40),
+    state: scrub(row.workerState, 40),
     stage,
     liveness,
-    // A worker that ended is expected to be gone, so only an open one is flagged for it.
-    flag:
-      stage === "failed"
-        ? "failed"
-        : liveness === "unverifiable" && stage !== "done" && stage !== "stopped"
-          ? "unverifiable"
-          : null,
+    flag: flag(),
     attention,
-    ...placeOf(row.workspace, projects),
-    crew: crew || null,
-    model: model || null,
+    ...placeOf(projection?.workspace?.id ?? row.resource?.worktreeId, worktrees, projects),
+    crew: orNull(scrub(projection?.provider?.id, 40)),
+    model: orNull(scrub(projection?.provider?.model, 80)),
+    ...(typeof row.runId === "string" ? { runKey: keyOf(row.runId) } : {}),
+    ...(updatedAt === 0 ? {} : { updatedAt }),
   };
 };
 
@@ -300,7 +363,9 @@ export interface StatusInput {
   readonly mac: string;
   readonly projects: Reading<ReadonlyArray<FactoryProject>>;
   readonly agents: Reading<ReadonlyArray<Row>>;
-  readonly workers: Reading<ReadonlyArray<Row>>;
+  readonly workers: Reading<ReadonlyArray<RawWorker>>;
+  /** Only names and branches come from here, so a failure shows in no source. */
+  readonly worktrees: Reading<ReadonlyArray<Row>>;
   readonly runs: Reading<ReadonlyArray<Row>>;
   readonly crews: Crews;
   readonly pullRequests: ReadonlyMap<string, Reading<ReadonlyArray<RawPullRequest>>>;
@@ -312,6 +377,7 @@ const ENDED: ReadonlyArray<string> = ["done", "stopped"];
 const assemble = (input: StatusInput) => {
   const { now } = input;
   const known = rowsOf(input.projects);
+  const worktrees = new Map(rowsOf(input.worktrees).map((row) => [row.id, row]));
   const projects = known.map((project) =>
     projectRow(project, input.pullRequests.get(project.key) ?? failed("failed"), now),
   );
@@ -323,7 +389,7 @@ const assemble = (input: StatusInput) => {
         Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt,
     );
   const workers = rowsOf(input.workers)
-    .map((row) => workerRow(row, known))
+    .map((row) => workerRow(row, worktrees, known, now))
     .toSorted((a, b) => Number(ENDED.includes(a.stage)) - Number(ENDED.includes(b.stage)));
   const unread = projects.find((project) => !project.source.ok);
   return {
@@ -546,14 +612,15 @@ export const collectStatus = async (options: {
     }
     return readings;
   };
-  const [agents, workers, runs, crews, pullRequests] = await Promise.all([
+  const [agents, workers, worktrees, runs, crews, pullRequests] = await Promise.all([
     readRows(run, "orca", ["agent", "list", "--json"], (output) => output.result.agents),
-    readRows(
+    readRows<RawWorker>(
       run,
       "orca",
-      ["orchestration", "worker-list", "--json"],
+      ["orchestration", "worker-list", "--full", "--json"],
       (output) => output.result.workers,
     ),
+    readRows(run, "orca", ["worktree", "list", "--json"], (output) => output.result.worktrees),
     readRows(run, "orca", ["orchestration", "run-list", "--json"], (output) => output.result.runs),
     readCrews(),
     readAllPullRequests(),
@@ -564,6 +631,7 @@ export const collectStatus = async (options: {
     projects: config.ok ? { ok: true, value: projects } : config,
     agents,
     workers,
+    worktrees,
     runs,
     crews,
     pullRequests,
@@ -574,6 +642,8 @@ export const collectStatus = async (options: {
 export const writeStatusFile = async (home: string, status: unknown): Promise<void> => {
   const folder = factoryFolder(home);
   await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
+  // `mkdir` leaves the mode of a folder that was already there.
+  await NodeFSP.chmod(folder, 0o700);
   const draft = NodePath.join(folder, `.status.${NodeCrypto.randomUUID()}.tmp`);
   try {
     await NodeFSP.writeFile(draft, JSON.stringify(status), { flag: "wx", mode: 0o600 });

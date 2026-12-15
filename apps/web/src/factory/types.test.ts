@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Result from "effect/Result";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
   buildStatus,
@@ -12,7 +12,9 @@ import {
   MAX_STATUS_BYTES,
   parseFactoryConfig,
   type RawPullRequest,
+  type RawWorker,
   scrub,
+  type StatusInput,
   writeStatusFile,
 } from "../../../../factory/workflows/lib/factory-status";
 import { decodeFactoryStatus, type FactoryStatus } from "./types";
@@ -66,16 +68,60 @@ const agent = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const worker = (extra: Record<string, unknown> = {}) => ({
-  dispatchId: "ctx_internal1",
-  taskId: "task_internal1",
-  terminal: "term_internal1",
-  state: "ready",
-  liveness: "live",
-  agent: "claude/claude-opus-5-5",
-  host: "local",
-  workspace: "99999999-2222-4333-8444-555555555555::/Users/someone/orca/workspaces/almanac/wren",
+const WREN = "99999999-2222-4333-8444-555555555555::/Users/someone/orca/workspaces/almanac/wren";
+
+/** One row of `worker-list --full`. `seen` is when the worker last did something. */
+const worker = ({
+  seen = NOW - MINUTE,
+  liveness = { verdict: "live", observedAt: NOW },
+  attention = [],
+  stage = {},
+  workspace = WREN,
+  ...extra
+}: Record<string, unknown> & {
+  seen?: number | null;
+  liveness?: Record<string, unknown>;
+  attention?: ReadonlyArray<string>;
+  stage?: Record<string, unknown>;
+  workspace?: string;
+} = {}): RawWorker => {
+  const row = {
+    dispatchId: "ctx_internal1",
+    taskId: "task_internal1",
+    runId: "run_internal1",
+    workerState: "ready",
+    agentTerminalHandle: "term_internal1",
+    resource: { worktreeId: workspace },
+    projection: {
+      outcome: "in_progress",
+      provider: { id: "claude", model: "claude-opus-5-5" },
+      workspace: { id: workspace },
+      stage,
+      liveness,
+      evidence: { lastObservedAt: seen },
+      attention: { categories: attention },
+    },
+    ...extra,
+  };
+  return row;
+};
+
+const worktree = (extra: Record<string, unknown> = {}) => ({
+  id: WREN,
+  displayName: "Synthetic Wren",
+  branch: "refs/heads/factory/wave2-wren",
+  isMainWorktree: false,
   ...extra,
+});
+
+const temporary: Array<string> = [];
+const temporaryHome = () => {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-status-"));
+  temporary.push(home);
+  return home;
+};
+afterEach(() => {
+  for (const home of temporary.splice(0)) NodeFS.rmSync(home, { recursive: true, force: true });
 });
 
 const reading = <A>(value: A) => ({ ok: true as const, value });
@@ -86,6 +132,7 @@ const input = {
   projects: reading([project]),
   agents: reading([agent()]),
   workers: reading([worker()]),
+  worktrees: reading([worktree()]),
   runs: reading([{ id: "run_internal1", objective: "Wave 2 panels" }]),
   crews: {
     source: { ok: true, at: NOW, errorCategory: null },
@@ -121,6 +168,9 @@ describe("committed fixtures", () => {
         specs: status.specs,
         links: status.projects.filter((row) => row.links),
         macs: status.macs,
+        failed: status.workers.filter((row) => row.flag === "failed"),
+        unverifiable: status.workers.filter((row) => row.flag === "unverifiable"),
+        stalled: status.workers.filter((row) => row.flag === "stalled"),
       };
       const empty = Object.entries(sections).filter(([, rows]) => !rows?.length);
       expect(empty.map(([name]) => name)).toEqual([]);
@@ -149,7 +199,10 @@ describe("buildStatus", () => {
     const status = buildStatus({
       ...input,
       agents: reading([agent({ title: `t ${secret}`, lastAssistantMessage: `said ${secret}` })]),
-      workers: reading([worker({ attention: [`a ${secret}`], state: `x ${secret}` })]),
+      workers: reading([worker({ attention: [`a ${secret}`], workerState: `x ${secret}` })]),
+      worktrees: reading([
+        worktree({ displayName: `w ${secret}`, branch: `refs/heads/${secret}` }),
+      ]),
       runs: reading([{ id: "run_internal1", objective: `o ${secret}` }]),
       crews: {
         source: { ok: true, at: NOW, errorCategory: null },
@@ -162,6 +215,114 @@ describe("buildStatus", () => {
     const text = JSON.stringify(decoded(status));
     expect(text).not.toContain(secret.slice(0, 12));
     expect(text).not.toMatch(/internal|Users|someone|55555555/);
+  });
+
+  describe("workers", () => {
+    const rowFor = (raw: RawWorker, extra: Partial<StatusInput> = {}) =>
+      decoded(buildStatus({ ...input, ...extra, workers: reading([raw]) })).workers[0];
+    const gone = { verdict: "exited" };
+    const silent = { verdict: "unverifiable", reason: "stale_status" };
+    const unknown = { verdict: "unverifiable", reason: "missing_status" };
+
+    it.each([
+      ["live and heard from a moment ago", worker(), null],
+      ["live and quiet for just under 30 minutes", worker({ seen: NOW - 30 * MINUTE + 1 }), null],
+      ["live and quiet for 30 minutes", worker({ seen: NOW - 30 * MINUTE }), "stalled"],
+      // Orca itself stops calling a terminal live after 30 silent minutes.
+      [
+        "quiet for so long that its state is stale",
+        worker({ seen: NOW - 31 * MINUTE, liveness: silent, attention: ["stale"] }),
+        "stalled",
+      ],
+      [
+        "waiting on a model that went quiet 30 minutes ago",
+        worker({ stage: { modelWait: { since: NOW - 30 * MINUTE } } }),
+        "stalled",
+      ],
+      ["done, its chat still open", worker({ workerState: "succeeded", seen: NOW - DAY }), null],
+      ["stopped", worker({ workerState: "stopped", seen: NOW - DAY }), null],
+      ["failed and quiet", worker({ workerState: "failed", seen: NOW - DAY }), "failed"],
+      [
+        "open, but nobody can say if it runs",
+        worker({ seen: null, liveness: unknown }),
+        "unverifiable",
+      ],
+      ["done and gone", worker({ workerState: "succeeded", seen: null, liveness: unknown }), null],
+      ["live, with no time given", worker({ seen: null }), null],
+    ])("flags one that is %s", (_, raw, flag) => {
+      expect(rowFor(raw)?.flag).toBe(flag);
+    });
+
+    it("carries the model, the run and the last update that Orca reports", () => {
+      const row = rowFor(worker({ seen: NOW - 2 * MINUTE }));
+      expect(row).toMatchObject({
+        state: "ready",
+        stage: "building",
+        crew: "claude",
+        model: "claude-opus-5-5",
+        updatedAt: NOW - 2 * MINUTE,
+        runKey: buildStatus(input).runs[0]?.key,
+      });
+    });
+
+    it("leaves out what Orca no longer knows of a worker that ended", () => {
+      const ended = worker({ workerState: "succeeded" });
+      const row = rowFor({
+        ...ended,
+        projection: {
+          ...ended.projection,
+          outcome: "succeeded",
+          provider: null,
+          liveness: gone,
+          evidence: { lastObservedAt: null },
+          attention: { categories: ["root_completion"] },
+        },
+      });
+      expect(row).toMatchObject({ stage: "done", crew: null, model: null, attention: [] });
+      expect(row).not.toHaveProperty("updatedAt");
+    });
+
+    it("names the worktree as its agent does, and its branch", () => {
+      const status = decoded(
+        buildStatus({ ...input, agents: reading([agent({ workspace: "Synthetic Wren" })]) }),
+      );
+      expect(status.workers[0]).toMatchObject({
+        project: project.key,
+        worktree: "Synthetic Wren",
+        branch: "factory/wave2-wren",
+      });
+      expect(status.workers[0]?.worktree).toBe(status.agents[0]?.worktree);
+      expect(status.workers[0]?.project).toBe(status.agents[0]?.project);
+    });
+
+    it("falls back to the folder once the worktree is gone or the list cannot be read", () => {
+      const unread = { ok: false, errorCategory: "failed" } as const;
+      for (const worktrees of [reading([]), unread]) {
+        const row = rowFor(worker(), { worktrees });
+        expect(row).toMatchObject({ project: project.key, worktree: "wren" });
+        expect(row).not.toHaveProperty("branch");
+      }
+    });
+
+    it("takes the project from the folder itself in a main checkout", () => {
+      const id = "99999999-2222-4333-8444-555555555555::/Users/someone/Code/almanac";
+      const main = worktree({
+        id,
+        displayName: "main",
+        branch: "refs/heads/main",
+        isMainWorktree: true,
+      });
+      const row = rowFor(worker({ workspace: id }), { worktrees: reading([main]) });
+      expect(row).toMatchObject({ project: project.key, worktree: "main", branch: "main" });
+    });
+
+    it("names no one's home folder", () => {
+      const id = "99999999-2222-4333-8444-555555555555::/Users/someone";
+      const row = rowFor(worker({ workspace: id }), { worktrees: reading([]) });
+      expect(row).toMatchObject({ project: null, worktree: null });
+      const folder = rowFor(worker({ workspace: "folder:99999999-2222-4333-8444-555555555555" }));
+      expect(folder).toMatchObject({ project: null, worktree: null });
+    });
   });
 
   it("keeps open pull requests and those merged in the last 14 days", () => {
@@ -260,11 +421,9 @@ describe("parseFactoryConfig", () => {
 });
 
 describe("collectStatus", () => {
-  const home = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-status-"));
-
   it("records each source that fails and still returns a document", async () => {
     const status = await collectStatus({
-      home: home(),
+      home: temporaryHome(),
       now: NOW,
       previous: undefined,
       probeDue: true,
@@ -279,6 +438,30 @@ describe("collectStatus", () => {
     expect(sources.crews.errorCategory).toBe("timeout");
     expect(sources.pullRequests.errorCategory).toBe("not-configured");
     expect(JSON.stringify(status)).not.toContain("private-value");
+  });
+
+  it("asks Orca for the full worker record and reads worktrees beside it", async () => {
+    const answers: Record<string, unknown> = {
+      "orchestration worker-list --full --json": { workers: [worker({ seen: NOW - DAY })] },
+      "worktree list --json": { worktrees: [worktree()] },
+    };
+    const status = await collectStatus({
+      home: temporaryHome(),
+      now: NOW,
+      previous: undefined,
+      probeDue: false,
+      run: (_, args) => {
+        const result = answers[args.join(" ")];
+        return Promise.resolve(
+          result === undefined
+            ? { ok: false, errorCategory: "failed" }
+            : { ok: true, stdout: JSON.stringify({ result }) },
+        );
+      },
+    });
+    expect(decoded(status).workers).toEqual([
+      expect.objectContaining({ flag: "stalled", branch: "factory/wave2-wren" }),
+    ]);
   });
 
   it("keeps the last probe between probes", async () => {
@@ -298,7 +481,7 @@ describe("collectStatus", () => {
             }
           : { ok: false as const, errorCategory: "failed" as const },
       );
-    const options = { home: home(), run };
+    const options = { home: temporaryHome(), run };
     const first = await collectStatus({
       ...options,
       now: NOW,
@@ -320,7 +503,7 @@ describe("collectStatus", () => {
 
 describe("writeStatusFile", () => {
   it("replaces the file whole, readable by its owner only", async () => {
-    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-status-"));
+    const home = temporaryHome();
     const directory = NodePath.join(home, ".infinitearch", "factory");
     const file = NodePath.join(directory, "status.json");
     NodeFS.mkdirSync(directory, { recursive: true });
@@ -356,7 +539,24 @@ describe("the real snapshot on this Mac", () => {
             })),
           ),
           agents: reading(raw.agents),
-          workers: reading(raw.workers),
+          workers: reading(
+            // The snapshot holds the short form of these rows.
+            raw.workers.map((row: Record<string, any>) => {
+              const [id, model] = String(row.agent ?? "").split("/");
+              return {
+                ...row,
+                workerState: row.state,
+                projection: {
+                  outcome: row.outcome ?? row.state,
+                  provider: id ? { id, model } : null,
+                  workspace: { id: row.workspace },
+                  liveness: { verdict: row.liveness },
+                  attention: { categories: row.attention ?? [] },
+                },
+              };
+            }),
+          ),
+          worktrees: reading([]),
           runs: reading(raw.runs),
           crews: {
             source: { ok: true, at: raw.capturedAt, errorCategory: null },

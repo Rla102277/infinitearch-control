@@ -116,6 +116,34 @@
       "model": null
     },
     {
+      "key": "5d1e7a90c3b2",
+      "state": "ready",
+      "stage": "building",
+      "liveness": "live",
+      "flag": "stalled",
+      "attention": [],
+      "project": "synthetic-almanac",
+      "worktree": "quiet-panel",
+      "crew": "claude",
+      "model": "synthetic-model-l",
+      "branch": "factory/wave2-quiet",
+      "runKey": "988e77514a3e",
+      "updatedAt": 1765811400000
+    },
+    {
+      "key": "7c42f0d8e61a",
+      "state": "ready",
+      "stage": "needs-you",
+      "liveness": "unverifiable",
+      "flag": "unverifiable",
+      "attention": ["unverifiable"],
+      "project": "synthetic-orchard",
+      "worktree": "lost-import",
+      "crew": null,
+      "model": null,
+      "runKey": "988e77514a3e"
+    },
+    {
       "key": "bc0c7145311e",
       "state": "succeeded",
       "stage": "done",

@@ -32,13 +32,16 @@ The first run comes 2 minutes later. Its runs end as skipped, so the run list le
 
 ## What it reads and writes
 
-| Source                                  | When                                                |
-| --------------------------------------- | --------------------------------------------------- |
-| `orca agent list --json`                | every run                                           |
-| `orca orchestration worker-list --json` | every run                                           |
-| `orca orchestration run-list --json`    | every run                                           |
-| `gh pr list`, for each listed project   | every run                                           |
-| `factory-probe`, from the agent kit     | every 15 minutes, one tiny paid prompt to each crew |
+| Source                                         | When                                                |
+| ---------------------------------------------- | --------------------------------------------------- |
+| `orca agent list --json`                       | every run                                           |
+| `orca orchestration worker-list --full --json` | every run                                           |
+| `orca worktree list --json`                    | every run, for names and branches                   |
+| `orca orchestration run-list --json`           | every run                                           |
+| `gh pr list`, for each listed project          | every run                                           |
+| `factory-probe`, from the agent kit            | every 15 minutes, one tiny paid prompt to each crew |
+
+A worker that is still open is flagged as stalled after 30 minutes without an update.
 
 A source that fails is marked in the document with a category. Its error text is never kept.
 
