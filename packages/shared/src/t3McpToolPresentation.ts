@@ -427,6 +427,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
+  t3_factory_roster_read: tool(
+    ["Read", "Reading", "Read", "the Factory team roster"],
+    "environment-read",
+  ),
   t3_thread_handoff: tool(
     ["Ask", "Asking", "Asked", "to move this thread to another environment"],
     "thread-update",

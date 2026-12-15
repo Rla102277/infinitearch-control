@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  FactoryRosterError,
   type EnvironmentId,
   type FactoryAnswerNeedInput,
   type FactoryForemanThread,
@@ -16,6 +17,9 @@ import {
   type FactorySaveSpecInput,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -47,6 +51,15 @@ export interface FactoryAction<Input, Result = ActionResult> {
   readonly pending: boolean;
   readonly run: (input: Input) => Promise<Result>;
 }
+
+export type FactoryRosterActionResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: "unavailable" }
+  | {
+      readonly ok: false;
+      readonly reason: "failed";
+      readonly rosterReason?: FactoryRosterError["reason"];
+    };
 
 interface Target<Input> {
   readonly environmentId: EnvironmentId;
@@ -111,6 +124,35 @@ function useFactoryAction<Input, A, E>(
       const result = await send({ environmentId, input });
       setPending(false);
       return AsyncResult.isSuccess(result) ? { ok: true } : { ok: false, reason: "failed" };
+    },
+  };
+}
+
+const isFactoryRosterError = Schema.is(FactoryRosterError);
+
+function useFactoryRosterAction<Input, A, E>(
+  command: AtomCommand<Target<Input>, A, E> & {
+    readonly permissionAtom: (environmentId: EnvironmentId | null) => Atom.Atom<boolean>;
+  },
+): FactoryAction<Input, FactoryRosterActionResult> {
+  const environmentId = useFactoryEnvironmentId();
+  const available = useAtomValue(command.permissionAtom(environmentId));
+  const send = useAtomCommand(command, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  return {
+    available,
+    pending,
+    run: async (input) => {
+      if (environmentId === null || !available) return { ok: false, reason: "unavailable" };
+      setPending(true);
+      const result = await send({ environmentId, input });
+      setPending(false);
+      if (AsyncResult.isSuccess(result)) return { ok: true };
+      const error =
+        result._tag === "Failure" ? Option.getOrNull(Cause.findErrorOption(result.cause)) : null;
+      return isFactoryRosterError(error)
+        ? { ok: false, reason: "failed", rosterReason: error.reason }
+        : { ok: false, reason: "failed" };
     },
   };
 }
@@ -203,8 +245,12 @@ export const useAnswerNeedAction = (): FactoryAction<FactoryAnswerNeedInput> =>
 export const useSaveSpecAction = (): FactoryAction<FactorySaveSpecInput> =>
   useFactoryAction(saveSpec);
 
-export const useFactoryRosterAddAction = (): FactoryAction<FactoryRosterAddInput> =>
-  useFactoryAction(addRosterSeat);
+export const useFactoryRosterAddAction = (): FactoryAction<
+  FactoryRosterAddInput,
+  FactoryRosterActionResult
+> => useFactoryRosterAction(addRosterSeat);
 
-export const useFactoryRosterRemoveAction = (): FactoryAction<FactoryRosterRemoveInput> =>
-  useFactoryAction(removeRosterSeat);
+export const useFactoryRosterRemoveAction = (): FactoryAction<
+  FactoryRosterRemoveInput,
+  FactoryRosterActionResult
+> => useFactoryRosterAction(removeRosterSeat);

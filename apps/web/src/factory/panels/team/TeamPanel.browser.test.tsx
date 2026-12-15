@@ -5,11 +5,12 @@ import {
   type FactoryRosterRemoveInput,
   type FactoryRosterSeat,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { useState } from "react";
 
 import { act, render } from "../../../../test/render";
+import type { FactoryRosterActionResult } from "../../actions";
 import { deriveProviderInstanceEntries } from "../../../providerInstances";
 import fixture from "../../fixtures/factory-status.synthetic.json";
 import type { FactoryStatus } from "../../types";
@@ -88,6 +89,7 @@ const statusWith = (
 };
 
 const providerInstanceId = ProviderInstanceId.make("codex");
+const claudeProviderInstanceId = ProviderInstanceId.make("claudeAgent");
 const providerEntries = deriveProviderInstanceEntries([
   {
     instanceId: providerInstanceId,
@@ -103,12 +105,40 @@ const providerEntries = deriveProviderInstanceEntries([
     skills: [],
   },
 ]);
+const claudeProviderEntries = deriveProviderInstanceEntries([
+  {
+    instanceId: claudeProviderInstanceId,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: new Date(fixture.capturedAt).toISOString(),
+    models: [],
+    slashCommands: [],
+    skills: [],
+  },
+]);
 const modelOptionsByInstance = new Map([
   [providerInstanceId, [{ slug: "gpt-6-luna", name: "GPT-6 Luna" }]],
+]);
+const claudeModelOptionsByInstance = new Map([
+  [claudeProviderInstanceId, [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }]],
 ]);
 const hiredTestRoster: ReadonlyArray<FactoryRosterSeat> = [
   { id: "junior-seat", name: "Junior 1", role: "Junior", provider: "", model: "" },
 ];
+const fullTestRoster: ReadonlyArray<FactoryRosterSeat> = Array.from(
+  { length: 40 },
+  (_, index): FactoryRosterSeat => ({
+    id: `full-seat-${index}`,
+    name: `Seat ${index}`,
+    role: "Junior",
+    provider: "",
+    model: "",
+  }),
+);
 
 type RosterCall =
   | { readonly kind: "add"; readonly input: FactoryRosterAddInput }
@@ -143,24 +173,60 @@ function HiringHarness({ calls }: { readonly calls: Array<RosterCall> }) {
   );
 }
 
+function FullRosterRaceHarness() {
+  const [roster, setRoster] = useState(hiredTestRoster);
+  return (
+    <TeamPanelView
+      status={statusWith([])}
+      roster={roster}
+      rosterError={null}
+      rosterPending={false}
+      canAdd
+      addPending={false}
+      onAdd={async () => {
+        setRoster(fullTestRoster);
+        return { ok: false, reason: "failed", rosterReason: "full" };
+      }}
+      canRemove
+      removePending={false}
+      onRemove={async () => ({ ok: true })}
+      environmentId={null}
+      providerEntries={providerEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
+    />
+  );
+}
+
 const seatRow = (screen: Awaited<ReturnType<typeof render>>, name: string) =>
   screen.getByRole("listitem", { name: `Seat ${name}` });
 
-const view = (status: FactoryStatus, roster: ReadonlyArray<FactoryRosterSeat> | null = null) => (
+const view = (
+  status: FactoryStatus,
+  roster: ReadonlyArray<FactoryRosterSeat> | null = null,
+  options: {
+    readonly rosterError?: string | null;
+    readonly providerEntries?: typeof providerEntries;
+    readonly modelOptionsByInstance?: typeof modelOptionsByInstance;
+    readonly canAdd?: boolean;
+    readonly canRemove?: boolean;
+    readonly onAdd?: (input: FactoryRosterAddInput) => Promise<FactoryRosterActionResult>;
+    readonly onRemove?: (input: FactoryRosterRemoveInput) => Promise<FactoryRosterActionResult>;
+  } = {},
+) => (
   <TeamPanelView
     status={status}
     roster={roster}
-    rosterError={null}
+    rosterError={options.rosterError ?? null}
     rosterPending={false}
-    canAdd={false}
+    canAdd={options.canAdd ?? false}
     addPending={false}
-    onAdd={async () => ({ ok: false, reason: "unavailable" })}
-    canRemove={false}
+    onAdd={options.onAdd ?? (async () => ({ ok: false, reason: "unavailable" }))}
+    canRemove={options.canRemove ?? false}
     removePending={false}
-    onRemove={async () => ({ ok: false, reason: "unavailable" })}
+    onRemove={options.onRemove ?? (async () => ({ ok: false, reason: "unavailable" }))}
     environmentId={null}
-    providerEntries={providerEntries}
-    modelOptionsByInstance={modelOptionsByInstance}
+    providerEntries={options.providerEntries ?? providerEntries}
+    modelOptionsByInstance={options.modelOptionsByInstance ?? modelOptionsByInstance}
   />
 );
 
@@ -170,6 +236,13 @@ describe("Team panel", () => {
     await using screen = await render(<HiringHarness calls={calls} />);
 
     await screen.getByRole("textbox", { name: "Seat name" }).fill("Senior 3");
+    const providerLabel = screen.getByText("Provider and model").element();
+    const providerPicker = screen
+      .getByRole("button", { name: "Choose provider and model" })
+      .element();
+    expect(providerPicker.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      providerLabel.getBoundingClientRect().bottom,
+    );
     const roleSelect = screen.getByRole("combobox", { name: "Role" }).element();
     if (!(roleSelect instanceof HTMLSelectElement)) throw new Error("expected a role select");
     await act(() => {
@@ -183,6 +256,9 @@ describe("Team panel", () => {
 
     await expect.element(screen.getByRole("heading", { name: "Senior 3" })).toBeVisible();
     await expect.element(screen.getByText("Employee added to the roster.")).toBeVisible();
+    const newSeat = seatRow(screen, "Senior 3");
+    await expect.element(newSeat.getByText("Codex")).toBeVisible();
+    await expect.element(newSeat.getByText("GPT-6 Luna")).toBeVisible();
     expect(calls[0]).toEqual({
       kind: "add",
       input: {
@@ -205,6 +281,8 @@ describe("Team panel", () => {
 
     await expect.element(screen.getByRole("heading", { name: "Junior 1" })).not.toBeInTheDocument();
     await expect.element(screen.getByText("Employee removed from the roster.")).toBeVisible();
+    const nextSeatHeading = screen.getByRole("heading", { name: "Senior 3" }).element();
+    await vi.waitFor(() => expect(document.activeElement).toBe(nextSeatHeading));
     expect(calls).toEqual([
       {
         kind: "add",
@@ -251,6 +329,117 @@ describe("Team panel", () => {
     await expect
       .element(quality.getByText(/synthetic-almanac \/ synthetic-worktree/))
       .toBeVisible();
+  });
+
+  it("labels a saved provider that is no longer configured", async () => {
+    const roster: ReadonlyArray<FactoryRosterSeat> = [
+      {
+        id: "removed-provider-seat",
+        name: "Former Claude seat",
+        role: "Senior",
+        provider: "removed-provider",
+        model: "claude-opus-5-5",
+      },
+    ];
+    await using screen = await render(view(statusWith([], []), roster));
+
+    const formerSeat = seatRow(screen, "Former Claude seat");
+    await expect.element(formerSeat.getByText("Provider not configured here")).toBeVisible();
+    await expect.element(formerSeat.getByText("removed-provider")).not.toBeInTheDocument();
+    await expect.element(formerSeat.getByText("claude-opus-5-5")).toBeVisible();
+  });
+
+  it("maps legacy Claude activity to its configured provider", async () => {
+    await using screen = await render(
+      view(statusWith([], seats), null, { providerEntries: claudeProviderEntries }),
+    );
+
+    await expect.element(seatRow(screen, "CTO").getByText("Claude")).toBeVisible();
+  });
+
+  it("labels saved Claude seats with the provider's model catalog name", async () => {
+    const roster: ReadonlyArray<FactoryRosterSeat> = [
+      {
+        id: "saved-cto",
+        name: "CTO",
+        role: "CTO",
+        provider: "claudeAgent",
+        model: "claude-opus-5-5",
+      },
+    ];
+    await using screen = await render(
+      view(statusWith([], []), roster, {
+        providerEntries: claudeProviderEntries,
+        modelOptionsByInstance: claudeModelOptionsByInstance,
+      }),
+    );
+
+    const cto = seatRow(screen, "CTO");
+    await expect.element(cto.getByText("Claude")).toBeVisible();
+    await expect.element(cto.getByText("Claude Opus 5.5")).toBeVisible();
+  });
+
+  it("explains when a concurrent hire filled the roster", async () => {
+    await using screen = await render(
+      view(statusWith([], []), hiredTestRoster, {
+        canAdd: true,
+        onAdd: async () => ({ ok: false, reason: "failed", rosterReason: "full" }),
+      }),
+    );
+
+    await screen.getByRole("textbox", { name: "Seat name" }).fill("Senior 3");
+    await screen.getByRole("button", { name: "Add employee" }).click();
+    await expect
+      .element(screen.getByText("The roster is full. Remove a seat to make room."))
+      .toBeVisible();
+  });
+
+  it("keeps the concurrent-capacity error visible after refreshing a full roster", async () => {
+    await using screen = await render(<FullRosterRaceHarness />);
+
+    await screen.getByRole("textbox", { name: "Seat name" }).fill("Senior 3");
+    await screen.getByRole("button", { name: "Add employee" }).click();
+    await expect
+      .element(screen.getByText("The roster is full. Remove a seat to make room."))
+      .toBeVisible();
+  });
+
+  it("explains when a seat was removed by another session", async () => {
+    await using screen = await render(
+      view(statusWith([], []), hiredTestRoster, {
+        canRemove: true,
+        onRemove: async () => ({ ok: false, reason: "failed", rosterReason: "not-found" }),
+      }),
+    );
+
+    await screen.getByRole("button", { name: "Remove Junior 1" }).click();
+    await screen.getByRole("button", { name: "Confirm removal" }).click();
+    await expect
+      .element(screen.getByText("This seat is no longer in the roster. The roster was refreshed."))
+      .toBeVisible();
+  });
+
+  it("explains why provider and model choices are empty", async () => {
+    await using screen = await render(view(statusWith([], []), [], { providerEntries: [] }));
+
+    await expect
+      .element(
+        screen.getByText(
+          "No providers are configured here. Add one in Settings to choose a provider and model.",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("does not show an empty-roster state beside a roster read error", async () => {
+    await using screen = await render(
+      view(statusWith([], null), null, { rosterError: "unavailable" }),
+    );
+
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect
+      .element(screen.getByText("No seats yet. Seats appear here once the team roster is saved."))
+      .not.toBeInTheDocument();
   });
 
   it("keeps active work visible after its roster seat is removed", async () => {
@@ -311,13 +500,13 @@ describe("Team panel", () => {
     await using screen = await render(view(statusWith([FOREMAN, SENIOR, TEAMMATE])));
 
     const senior = seatRow(screen, "Senior 1");
-    await expect.element(senior.getByText("grok")).toBeInTheDocument();
+    await expect.element(senior.getByText("Provider not configured here")).toBeInTheDocument();
     await expect.element(senior.getByText("grok-build-1")).toBeInTheDocument();
     await expect.element(senior.getByText(/synthetic-almanac \/ ledger-panel/)).toBeInTheDocument();
 
     // An idle seat keeps its home crew and model where the spec names them.
     const cto = seatRow(screen, "CTO");
-    await expect.element(cto.getByText("claude")).toBeInTheDocument();
+    await expect.element(cto.getByText("Provider not configured here")).toBeInTheDocument();
     await expect.element(cto.getByText("Opus")).toBeInTheDocument();
 
     // A seat with no known crew or model says so instead of guessing.

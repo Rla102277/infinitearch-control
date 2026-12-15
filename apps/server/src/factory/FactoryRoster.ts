@@ -22,10 +22,15 @@ import {
 } from "../workflows/stepServices.ts";
 
 const DEFAULT_SEATS: ReadonlyArray<Omit<RosterSeat, "id">> = [
-  { name: "CTO", role: "CTO", provider: "claude", model: "Opus" },
-  { name: "Product Manager", role: "PM", provider: "claude", model: "Sonnet" },
-  { name: "Foreman", role: "Foreman", provider: "claude", model: "Sonnet" },
-  { name: "Security and Risk", role: "Security", provider: "claude", model: "Opus" },
+  { name: "CTO", role: "CTO", provider: "claudeAgent", model: "claude-opus-5-5" },
+  { name: "Product Manager", role: "PM", provider: "claudeAgent", model: "claude-sonnet-5-5" },
+  { name: "Foreman", role: "Foreman", provider: "claudeAgent", model: "claude-sonnet-5-5" },
+  {
+    name: "Security and Risk",
+    role: "Security",
+    provider: "claudeAgent",
+    model: "claude-opus-5-5",
+  },
   { name: "Design lead", role: "Design lead", provider: "", model: "" },
   { name: "QA", role: "QA", provider: "", model: "" },
   { name: "Reviewer A", role: "Reviewer", provider: "", model: "" },
@@ -95,7 +100,7 @@ const make = Effect.gen(function* () {
         const current = yield* rosterEntry.get;
         const seats = Option.getOrElse(current, () => []);
         if (seats.length >= FACTORY_ROSTER_MAX_SEATS) return yield* full();
-        const next = [...seats, { id, ...input }];
+        const next = [...seats, { id, ...input, name: input.name.trim() }];
         yield* rosterEntry.set(next);
         return next;
       }),

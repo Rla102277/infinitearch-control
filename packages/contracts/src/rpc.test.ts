@@ -64,13 +64,43 @@ describe("WebSocket RPC contracts", () => {
 
     expect(Exit.isSuccess(decode(valid))).toBe(true);
     expect(Exit.isFailure(decode({ ...valid, name: "   " }))).toBe(true);
-    expect(Exit.isFailure(decode({ ...valid, name: "bad\0name" }))).toBe(true);
+    for (let codePoint = 0; codePoint <= 0x1f; codePoint += 1) {
+      expect(
+        Exit.isFailure(decode({ ...valid, name: `before${String.fromCharCode(codePoint)}after` })),
+      ).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, name: "bad\u007fname" }))).toBe(true);
     expect(Exit.isFailure(decode({ ...valid, name: "x".repeat(61) }))).toBe(true);
-    expect(Exit.isFailure(decode({ ...valid, provider: "bad\0provider" }))).toBe(true);
+    for (const provider of ["bad\0provider", "bad\nprovider", "bad\tprovider", "bad provider"]) {
+      expect(Exit.isFailure(decode({ ...valid, provider }))).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, provider: "bad\u007fprovider" }))).toBe(true);
     expect(Exit.isFailure(decode({ ...valid, provider: "x".repeat(101) }))).toBe(true);
-    expect(Exit.isFailure(decode({ ...valid, model: "bad\0model" }))).toBe(true);
+    for (const model of ["bad\0model", "bad\nmodel", "bad\tmodel", "bad model", "model[1]"]) {
+      expect(Exit.isFailure(decode({ ...valid, model }))).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, model: "bad\u007fmodel" }))).toBe(true);
     expect(Exit.isFailure(decode({ ...valid, model: "x".repeat(101) }))).toBe(true);
     expect(Exit.isFailure(decode({ ...valid, role: "Designer" }))).toBe(true);
+    expect(Exit.isSuccess(decode({ ...valid, provider: "", model: "" }))).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          ...valid,
+          provider: "opencode-go",
+          model: "gpt-6-luna",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          ...valid,
+          provider: "acpRegistry_glm_agent",
+          model: "vendor:model-v1",
+        }),
+      ),
+    ).toBe(true);
 
     const decodeRoster = Schema.decodeUnknownExit(FactoryRoster);
     const seats = Array.from({ length: 40 }, (_, index) => ({
@@ -79,6 +109,19 @@ describe("WebSocket RPC contracts", () => {
     }));
     expect(Exit.isSuccess(decodeRoster(seats))).toBe(true);
     expect(Exit.isFailure(decodeRoster([...seats, { ...valid, id: "seat-40" }]))).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decodeRoster([
+          {
+            id: "legacy-seat",
+            name: "Legacy\nname",
+            role: "Junior",
+            provider: "old provider [retained]",
+            model: "custom model [legacy]",
+          },
+        ]),
+      ),
+    ).toBe(true);
     expect(Exit.isFailure(decodeFactoryRosterRemove({ id: "seat\0id" }))).toBe(true);
   });
 

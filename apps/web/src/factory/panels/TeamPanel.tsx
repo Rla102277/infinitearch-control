@@ -10,7 +10,7 @@ import {
   type FactoryRosterSeat,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 
 import { mergeEnvironmentSettings, useClientSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -24,7 +24,7 @@ import { useEnvironmentProviders, useEnvironments } from "../../state/environmen
 import { ProviderModelPicker } from "../../components/chat/ProviderModelPicker";
 import { cn } from "../../lib/utils";
 import { useFactoryRoster } from "../roster";
-import type { FactoryAction } from "../actions";
+import type { FactoryAction, FactoryRosterActionResult } from "../actions";
 import { Section } from "../almanac/Section";
 import { EmptyNote } from "./EmptyNote";
 import { buildTeamChart, type TeamChild, type TeamSeat } from "./team/orgChart";
@@ -79,10 +79,10 @@ export interface TeamPanelViewProps {
   readonly rosterPending: boolean;
   readonly canAdd: boolean;
   readonly addPending: boolean;
-  readonly onAdd: FactoryAction<FactoryRosterAddInput>["run"];
+  readonly onAdd: FactoryAction<FactoryRosterAddInput, FactoryRosterActionResult>["run"];
   readonly canRemove: boolean;
   readonly removePending: boolean;
-  readonly onRemove: FactoryAction<FactoryRosterRemoveInput>["run"];
+  readonly onRemove: FactoryAction<FactoryRosterRemoveInput, FactoryRosterActionResult>["run"];
   readonly environmentId: EnvironmentId | null;
   readonly providerEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReturnType<typeof getCustomModelOptionsByInstance>;
@@ -110,10 +110,18 @@ export function TeamPanelView({
   const [provider, setProvider] = useState<ProviderInstanceId | null>(null);
   const [model, setModel] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<"blank-name" | "unavailable" | "failed" | null>(
-    null,
-  );
+  const [actionError, setActionError] = useState<
+    "blank-name" | "unavailable" | "failed" | "full" | "not-found" | null
+  >(null);
   const [actionNotice, setActionNotice] = useState<"added" | "removed" | null>(null);
+  const seatHeadingRefs = useRef(new Map<string, HTMLHeadingElement>());
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const addHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  const registerSeatHeading = (id: string, node: HTMLHeadingElement | null) => {
+    if (node === null) seatHeadingRefs.current.delete(id);
+    else seatHeadingRefs.current.set(id, node);
+  };
 
   const addSeat = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -139,19 +147,42 @@ export function TeamPanelView({
       setActionNotice("added");
       return;
     }
-    setActionError(result.reason);
+    setActionError(
+      result.reason === "unavailable"
+        ? "unavailable"
+        : result.rosterReason === "full"
+          ? "full"
+          : "failed",
+    );
   };
 
   const removeSeat = async (id: string) => {
+    const index = roster?.findIndex((seat) => seat.id === id) ?? -1;
+    const nextSeat =
+      index < 0 || roster === null ? undefined : (roster[index + 1] ?? roster[index - 1]);
     setActionError(null);
     setActionNotice(null);
     const result = await onRemove({ id });
     if (result.ok) {
       setConfirmingId(null);
       setActionNotice("removed");
+      window.requestAnimationFrame(() => {
+        const nextHeading =
+          nextSeat === undefined ? undefined : seatHeadingRefs.current.get(nextSeat.id);
+        if (nextHeading !== undefined) nextHeading.focus();
+        else if (addButtonRef.current !== null && !addButtonRef.current.disabled)
+          addButtonRef.current.focus();
+        else addHeadingRef.current?.focus();
+      });
       return;
     }
-    setActionError(result.reason);
+    setActionError(
+      result.reason === "unavailable"
+        ? "unavailable"
+        : result.rosterReason === "not-found"
+          ? "not-found"
+          : "failed",
+    );
   };
 
   const foremanId = roster === null ? undefined : seatFor("Foreman", roster)[0]?.id;
@@ -161,7 +192,6 @@ export function TeamPanelView({
   const reports = chart.seats.filter((seat) => seat !== foreman);
   const canEdit = roster !== null;
   const rosterFull = roster !== null && roster.length >= FACTORY_ROSTER_MAX_SEATS;
-  const missingModelSelection = providerEntries.length > 0 && (provider === null || model === "");
 
   return (
     <Section id="team" label={<T>Team</T>}>
@@ -176,9 +206,11 @@ export function TeamPanelView({
         </p>
       ) : null}
       {!chart.collected ? (
-        <EmptyNote>
-          <T>No seats yet. Seats appear here once the team roster is saved.</T>
-        </EmptyNote>
+        rosterError === null ? (
+          <EmptyNote>
+            <T>No seats yet. Seats appear here once the team roster is saved.</T>
+          </EmptyNote>
+        ) : null
       ) : (
         <>
           {chart.seats.length === 0 && chart.extraParents.length === 0 ? (
@@ -191,6 +223,7 @@ export function TeamPanelView({
               <SeatRow
                 key={foreman.id}
                 seat={foreman}
+                headingRef={(node) => registerSeatHeading(foreman.id, node)}
                 providerEntries={providerEntries}
                 modelOptionsByInstance={modelOptionsByInstance}
                 rosterReady={canEdit}
@@ -211,6 +244,7 @@ export function TeamPanelView({
                       <SeatRow
                         key={seat.id}
                         seat={seat}
+                        headingRef={(node) => registerSeatHeading(seat.id, node)}
                         providerEntries={providerEntries}
                         modelOptionsByInstance={modelOptionsByInstance}
                         report
@@ -231,6 +265,7 @@ export function TeamPanelView({
                 <SeatRow
                   key={seat.id}
                   seat={seat}
+                  headingRef={(node) => registerSeatHeading(seat.id, node)}
                   providerEntries={providerEntries}
                   modelOptionsByInstance={modelOptionsByInstance}
                   rosterReady={canEdit}
@@ -261,7 +296,7 @@ export function TeamPanelView({
         </>
       )}
       <form className="mt-4 border-t border-arch-forest/25 pt-4" onSubmit={addSeat}>
-        <h3 className="arch-label text-base font-medium">
+        <h3 ref={addHeadingRef} tabIndex={-1} className="arch-label text-base font-medium">
           <T>Add an employee</T>
         </h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -311,10 +346,22 @@ export function TeamPanelView({
             </select>
           </label>
           <div className="sm:col-span-2">
-            <span className="arch-label text-sm text-arch-forest/75">
+            <div className="arch-label text-sm text-arch-forest/75">
               <T>Provider and model</T>
-            </span>
-            {providerEntries.length === 0 || !canAdd ? (
+            </div>
+            {providerEntries.length === 0 ? (
+              <div className="mt-1">
+                <p className="flex min-h-11 items-center text-sm text-arch-forest/65">
+                  <T>Not set</T>
+                </p>
+                <p className="text-sm text-arch-forest/75">
+                  <T>
+                    No providers are configured here. Add one in Settings to choose a provider and
+                    model.
+                  </T>
+                </p>
+              </div>
+            ) : !canAdd ? (
               <p className="mt-1 flex min-h-11 items-center text-sm text-arch-forest/65">
                 <T>Not set</T>
               </p>
@@ -346,11 +393,6 @@ export function TeamPanelView({
                 }}
               />
             )}
-            {canAdd && canEdit && missingModelSelection ? (
-              <p className="mt-1 text-sm text-arch-forest/75">
-                <T>Choose a provider and model before adding.</T>
-              </p>
-            ) : null}
           </div>
         </div>
         {actionError === "blank-name" ? (
@@ -360,6 +402,14 @@ export function TeamPanelView({
         ) : actionError === "unavailable" ? (
           <p className="mt-3 text-sm text-arch-red" role="alert">
             <T>Roster editing is unavailable for this connection.</T>
+          </p>
+        ) : actionError === "full" ? (
+          <p className="mt-3 text-sm text-arch-red" role="alert">
+            <T>The roster is full. Remove a seat to make room.</T>
+          </p>
+        ) : actionError === "not-found" ? (
+          <p className="mt-3 text-sm text-arch-red" role="alert">
+            <T>This seat is no longer in the roster. The roster was refreshed.</T>
           </p>
         ) : actionError === "failed" ? (
           <p className="mt-3 text-sm text-arch-red" role="alert">
@@ -375,7 +425,7 @@ export function TeamPanelView({
             <T>Employee removed from the roster.</T>
           </p>
         ) : null}
-        {rosterFull ? (
+        {rosterFull && actionError !== "full" ? (
           <p className="mt-3 text-sm text-arch-forest/75" role="status">
             <T>
               The roster has <Var>{FACTORY_ROSTER_MAX_SEATS}</Var> seats. Remove a seat to make
@@ -386,7 +436,8 @@ export function TeamPanelView({
         <button
           type="submit"
           className={cn(ACTION, "mt-3 border border-arch-forest/60")}
-          disabled={!canAdd || !canEdit || addPending || rosterFull || missingModelSelection}
+          ref={addButtonRef}
+          disabled={!canAdd || !canEdit || addPending || rosterFull}
         >
           {addPending ? <T>Adding employee…</T> : <T>Add employee</T>}
         </button>
@@ -397,6 +448,7 @@ export function TeamPanelView({
 
 function SeatRow({
   seat,
+  headingRef,
   providerEntries,
   modelOptionsByInstance,
   report = false,
@@ -410,6 +462,7 @@ function SeatRow({
   children,
 }: {
   readonly seat: TeamSeat;
+  readonly headingRef: (node: HTMLHeadingElement | null) => void;
   readonly providerEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReturnType<typeof getCustomModelOptionsByInstance>;
   readonly report?: boolean;
@@ -424,13 +477,11 @@ function SeatRow({
 }) {
   const gt = useGT();
   const now = [seat.holder, seat.job].filter((part) => part !== null && part !== "").join(" · ");
-  const providerEntry = providerEntries.find((entry) => entry.instanceId === seat.provider);
-  const providerLabel =
-    providerEntry?.displayName ??
+  const providerEntry =
+    providerEntries.find((entry) => entry.instanceId === seat.provider) ??
     (seat.provider === "claude"
-      ? (providerEntries.find((entry) => entry.driverKind === "claudeAgent")?.displayName ??
-        seat.provider)
-      : seat.provider);
+      ? providerEntries.find((entry) => entry.driverKind === "claudeAgent")
+      : undefined);
   const modelLabel =
     (providerEntry === undefined
       ? undefined
@@ -448,7 +499,13 @@ function SeatRow({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="min-w-0">
-          <h3 className="arch-label break-words text-base font-medium">{seat.name}</h3>
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="arch-label break-words text-base font-medium"
+          >
+            {seat.name}
+          </h3>
           <p className="arch-label text-xs text-arch-forest/65">{seat.role}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -478,7 +535,15 @@ function SeatRow({
         <span className="arch-label text-arch-forest/75">
           <T>Provider</T>
         </span>{" "}
-        <span>{providerLabel === "" ? <T>Not set</T> : providerLabel}</span>
+        <span>
+          {seat.provider === "" ? (
+            <T>Not set</T>
+          ) : providerEntry === undefined ? (
+            <T>Provider not configured here</T>
+          ) : (
+            providerEntry.displayName
+          )}
+        </span>
         <span className="mx-2 text-arch-forest/40">·</span>
         <span className="arch-label text-arch-forest/75">
           <T>Model</T>

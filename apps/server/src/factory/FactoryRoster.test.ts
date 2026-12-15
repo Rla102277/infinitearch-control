@@ -74,10 +74,10 @@ it.effect("seeds once, adds and removes seats without touching thread or worker 
     assert.deepEqual(
       first.slice(0, 4).map(({ name, role, provider, model }) => [name, role, provider, model]),
       [
-        ["CTO", "CTO", "claude", "Opus"],
-        ["Product Manager", "PM", "claude", "Sonnet"],
-        ["Foreman", "Foreman", "claude", "Sonnet"],
-        ["Security and Risk", "Security", "claude", "Opus"],
+        ["CTO", "CTO", "claudeAgent", "claude-opus-5-5"],
+        ["Product Manager", "PM", "claudeAgent", "claude-sonnet-5-5"],
+        ["Foreman", "Foreman", "claudeAgent", "claude-sonnet-5-5"],
+        ["Security and Risk", "Security", "claudeAgent", "claude-opus-5-5"],
       ],
     );
     assert.deepEqual(
@@ -97,7 +97,7 @@ it.effect("seeds once, adds and removes seats without touching thread or worker 
     );
 
     const added = yield* roster.add({
-      name: "Reviewer C",
+      name: " Reviewer C ",
       role: "Reviewer",
       provider: "grok",
       model: "grok-build-1",

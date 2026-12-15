@@ -17,6 +17,16 @@ const withoutNul = Schema.makeFilter((text: string) => !text.includes("\0"), {
   expected: "text without NUL characters",
 });
 const RosterKey = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100), withoutNul);
+const noControlCharacters = (text: string) => !/[\u0000-\u001f\u007f]/.test(text);
+const isRosterName = Schema.makeFilter(
+  (name: string) => name.trim() !== "" && noControlCharacters(name),
+  { expected: "a nonblank name without control characters" },
+);
+const isProviderModelId = Schema.makeFilter(
+  (value: string) =>
+    value === "" || (noControlCharacters(value) && /^[A-Za-z0-9][A-Za-z0-9._:/@_-]*$/.test(value)),
+  { expected: "an empty value or provider/model id using ASCII letters, numbers, . _ : / @ -" },
+);
 const isWritten = Schema.makeFilter(
   // A program argument ends at a NUL, so text that holds one cannot be passed on whole.
   (text: string) => text.trim() !== "" && !text.includes("\0"),
@@ -90,15 +100,23 @@ export const FactoryRosterRoles = [
 export const FactoryRosterRole = Schema.Literals(FactoryRosterRoles);
 export type FactoryRosterRole = typeof FactoryRosterRole.Type;
 
-const SeatName = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_NAME_MAX_CHARS), isWritten);
-const SeatValue = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_VALUE_MAX_CHARS), withoutNul);
+const StoredSeatName = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_NAME_MAX_CHARS));
+const StoredSeatValue = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_VALUE_MAX_CHARS));
+const AddSeatName = Schema.String.check(
+  Schema.isMaxLength(FACTORY_SEAT_NAME_MAX_CHARS),
+  isRosterName,
+);
+const AddSeatValue = Schema.String.check(
+  Schema.isMaxLength(FACTORY_SEAT_VALUE_MAX_CHARS),
+  isProviderModelId,
+);
 
 export const FactoryRosterSeat = Schema.Struct({
   id: RosterKey,
-  name: SeatName,
+  name: StoredSeatName,
   role: FactoryRosterRole,
-  provider: SeatValue,
-  model: SeatValue,
+  provider: StoredSeatValue,
+  model: StoredSeatValue,
 });
 export type FactoryRosterSeat = typeof FactoryRosterSeat.Type;
 
@@ -110,10 +128,10 @@ export type FactoryRoster = typeof FactoryRoster.Type;
 export const FactoryRosterReadInput = Schema.Struct({});
 
 export const FactoryRosterAddInput = Schema.Struct({
-  name: SeatName,
+  name: AddSeatName,
   role: FactoryRosterRole,
-  provider: SeatValue,
-  model: SeatValue,
+  provider: AddSeatValue,
+  model: AddSeatValue,
 });
 export type FactoryRosterAddInput = typeof FactoryRosterAddInput.Type;
 

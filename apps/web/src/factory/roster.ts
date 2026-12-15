@@ -28,7 +28,8 @@ export function useFactoryRoster() {
       ...addAction,
       run: async (input: Parameters<typeof addAction.run>[0]) => {
         const result = await addAction.run(input);
-        if (result.ok) query.refresh();
+        if (result.ok || (result.reason === "failed" && result.rosterReason === "full"))
+          query.refresh();
         return result;
       },
     },
@@ -36,7 +37,8 @@ export function useFactoryRoster() {
       ...removeAction,
       run: async (input: Parameters<typeof removeAction.run>[0]) => {
         const result = await removeAction.run(input);
-        if (result.ok) query.refresh();
+        if (result.ok || (result.reason === "failed" && result.rosterReason === "not-found"))
+          query.refresh();
         return result;
       },
     },

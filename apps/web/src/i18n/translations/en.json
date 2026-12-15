@@ -22905,9 +22905,11 @@
   "882899ce03a4baa3": "Role",
   "e74cc699b1df9f1c": "Provider and model",
   "dab1607c14cbd7c4": "Not set",
-  "d09a1cf29409d63c": "Choose a provider and model before adding.",
+  "7944bbd6b1b9e723": "No providers are configured here. Add one in Settings to choose a provider and model.",
   "1b4de7f21d8eacda": "Enter a seat name.",
   "efb2219cfa941202": "Roster editing is unavailable for this connection.",
+  "839b4c854f697637": "The roster is full. Remove a seat to make room.",
+  "2d4b83aa8ba90204": "This seat is no longer in the roster. The roster was refreshed.",
   "9fbdac495d056a7a": "Could not save this roster change. Try again.",
   "dc8e650b2ee3bda5": "Employee added to the roster.",
   "30a9d93378cf0721": "Employee removed from the roster.",
@@ -22930,6 +22932,7 @@
       "v": "v"
     }
   ],
+  "b373fcd8f9156e7c": "Provider not configured here",
   "b0c711b09c368ca6": [
     "Remove ",
     {
