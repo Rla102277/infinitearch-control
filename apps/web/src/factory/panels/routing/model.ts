@@ -127,7 +127,7 @@ export const classifyJobKind = (name: string): JobKind => {
   return "unknown";
 };
 
-export const ruleForKind = (kind: JobKind): RoutingRule | undefined =>
+const ruleForKind = (kind: JobKind): RoutingRule | undefined =>
   ROUTING_TABLE.find((rule) => rule.kind === kind);
 
 /** A plain-words routing line for a job kind, or null when the kind is unknown. */
