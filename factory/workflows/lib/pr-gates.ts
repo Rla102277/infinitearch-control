@@ -43,8 +43,12 @@ const exactGateLine =
   /^factory-gates: builder=(\S+) reviewer=(\S+) verdict=(\S+) security=(\S+) design=(\S+) qa=(\S+) spine=(\S+)$/;
 
 /** Parses only the exact machine-readable convention; all other comment text is discarded. */
-export const parseLatestGateComment = (comments: unknown): FactoryGateComment | null => {
+export const parseLatestGateComment = (
+  comments: unknown,
+  owner: string,
+): FactoryGateComment | null => {
   if (!Array.isArray(comments)) return null;
+  const ownerLogin = owner.toLowerCase();
   const candidates: Array<{
     readonly index: number;
     readonly lineIndex: number;
@@ -52,7 +56,15 @@ export const parseLatestGateComment = (comments: unknown): FactoryGateComment | 
     readonly line: string;
   }> = [];
   comments.forEach((comment, index) => {
-    if (!isRow(comment) || typeof comment.body !== "string") return;
+    if (
+      !isRow(comment) ||
+      typeof comment.body !== "string" ||
+      comment.isMinimized === true ||
+      !isRow(comment.author) ||
+      typeof comment.author.login !== "string" ||
+      comment.author.login.toLowerCase() !== ownerLogin
+    )
+      return;
     const at = typeof comment.createdAt === "string" ? Date.parse(comment.createdAt) : Number.NaN;
     comment.body.split(/\r?\n/).forEach((line, lineIndex) => {
       if (exactGateLine.test(line)) {
@@ -125,6 +137,11 @@ export const ciFromStatusCheckRollup = (
   let sawKnown = false;
   for (const context of contexts) {
     if (!isRow(context)) continue;
+    if (typeof context.conclusion === "string" && context.conclusion.trim() === "") {
+      sawPending = true;
+      sawKnown = true;
+      continue;
+    }
     const state =
       typeof context.conclusion === "string"
         ? context.conclusion
@@ -172,14 +189,21 @@ export interface MergeQueueInput {
   readonly project: string;
   readonly number: number;
   readonly createdAt: number;
+  readonly draft?: boolean;
   readonly gates?: {
     readonly verdict: GateVerdict;
     readonly security: "pass" | "block" | "pending" | "not-needed";
     readonly design: GateCheck;
     readonly qa: GateCheck;
+    readonly spine?: boolean;
+    readonly sameFamily?: boolean | null;
   };
   readonly ci?: "passing" | "failing" | "pending" | "none";
 }
+
+const MAX_MERGE_QUEUE_ENTRIES = 50;
+const PR_CI_FAILING = "PR CI is failing";
+const FACTORY_GATES_FAILING = "Factory gates are failing";
 
 /** Open PRs pass gates first, then go oldest first. Failing gates or CI stop the queue. */
 export const deriveMergeQueue = (rows: ReadonlyArray<MergeQueueInput>) => {
@@ -188,12 +212,16 @@ export const deriveMergeQueue = (rows: ReadonlyArray<MergeQueueInput>) => {
     const { gates } = row;
     return (
       gates.verdict === "pass" &&
-      (gates.security === "pass" || gates.security === "not-needed") &&
+      (!gates.spine
+        ? gates.security === "pass" || gates.security === "not-needed"
+        : gates.security === "pass") &&
+      gates.sameFamily !== true &&
       (gates.design === "pass" || gates.design === "not-needed") &&
       (gates.qa === "pass" || gates.qa === "not-needed")
     );
   };
   const entries = rows
+    .filter((row) => row.draft !== true)
     .toSorted(
       (a, b) =>
         Number(gatePassing(b)) - Number(gatePassing(a)) ||
@@ -201,21 +229,26 @@ export const deriveMergeQueue = (rows: ReadonlyArray<MergeQueueInput>) => {
         a.number - b.number,
     )
     .map(({ project, number }) => ({ project, number }));
+  const omitted = Math.max(0, entries.length - MAX_MERGE_QUEUE_ENTRIES);
+  const keptEntries = entries.slice(0, MAX_MERGE_QUEUE_ENTRIES);
 
   const stopped = rows.find(
     (row) =>
-      row.ci === "failing" ||
-      row.gates?.verdict === "fail" ||
-      row.gates?.security === "block" ||
-      row.gates?.design === "fail" ||
-      row.gates?.qa === "fail",
+      row.draft !== true &&
+      (row.ci === "failing" ||
+        row.gates?.verdict === "fail" ||
+        row.gates?.security === "block" ||
+        row.gates?.design === "fail" ||
+        row.gates?.qa === "fail" ||
+        (row.gates?.spine === true && row.gates.security !== "pass") ||
+        row.gates?.sameFamily === true),
   );
   if (stopped === undefined) {
-    return { state: "moving" as const, stoppedBecause: null, entries };
+    return { state: "moving" as const, stoppedBecause: null, entries: keptEntries, omitted };
   }
   const reason =
     stopped.ci === "failing"
-      ? `Main CI is failing for PR #${stopped.number}.`
-      : `Factory gates are failing for PR #${stopped.number}.`;
-  return { state: "stopped" as const, stoppedBecause: reason, entries };
+      ? `${PR_CI_FAILING} for PR #${stopped.number}.`
+      : `${FACTORY_GATES_FAILING} for PR #${stopped.number}.`;
+  return { state: "stopped" as const, stoppedBecause: reason, entries: keptEntries, omitted };
 };

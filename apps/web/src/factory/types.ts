@@ -164,6 +164,7 @@ const MergeQueue = Schema.Struct({
   state: Literals(["moving", "stopped"]),
   stoppedBecause: NullOr(Text),
   entries: Schema.Array(Schema.Struct({ project: Text, number: Count })),
+  omitted: optionalKey(Count),
 });
 
 const Migration = Schema.Struct({
