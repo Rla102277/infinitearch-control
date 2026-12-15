@@ -239,6 +239,46 @@ describe("decodeFactoryStatus", () => {
 });
 
 describe("buildStatus", () => {
+  const parityMac = (label: string, extra: Record<string, unknown> = {}) => ({
+    label,
+    snapshotAt: NOW,
+    kitCommit: null,
+    installDone: true,
+    installVersion: "1.2.3",
+    crewsSignedIn: [],
+    orcaVersion: "2.0.0",
+    errorCategories: {
+      kitCommit: null,
+      installDone: null,
+      installVersion: null,
+      crewsSignedIn: null,
+      orcaVersion: null,
+    },
+    ...extra,
+  });
+
+  it("caps Mac rows and accounts for any rows removed by the byte limit", () => {
+    const status = buildStatus({
+      ...input,
+      macs: Array.from({ length: 12 }, (_, index) => parityMac(`Synthetic Mac ${index}`)),
+    });
+
+    expect(status.macs).toHaveLength(3);
+    expect(status.omitted.macs).toBe(9);
+    expect(Buffer.byteLength(JSON.stringify(status))).toBeLessThanOrEqual(MAX_STATUS_BYTES);
+  });
+
+  it("trims an oversized Mac row to keep the whole document within 64 KB", () => {
+    const status = buildStatus({
+      ...input,
+      macs: [parityMac("Synthetic Mac", { kitCommit: "a".repeat(MAX_STATUS_BYTES) })],
+    });
+
+    expect(status.macs).toHaveLength(0);
+    expect(status.omitted.macs).toBe(1);
+    expect(Buffer.byteLength(JSON.stringify(status))).toBeLessThanOrEqual(MAX_STATUS_BYTES);
+  });
+
   it("accepts independent parity source failures on a Mac entry", () => {
     const mac = {
       label: "Synthetic Mac",

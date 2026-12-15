@@ -19,6 +19,7 @@ export const PROBE_EVERY_MS = 15 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MERGED_FOR_MS = 14 * DAY_MS;
 const MAX_PROJECTS = 12;
+const MAX_MACS = 3;
 const MAX_MESSAGE = 280;
 
 const ERROR_CATEGORIES = [
@@ -510,7 +511,13 @@ const assemble = (input: StatusInput) => {
         ? (unread?.source ?? { ok: true, at: now, errorCategory: null })
         : health(input.projects, now),
     },
-    omitted: { agents: 0, workers: input.workerOmitted ?? 0, runs: 0, pullRequests: 0 },
+    omitted: {
+      agents: 0,
+      workers: input.workerOmitted ?? 0,
+      runs: 0,
+      pullRequests: 0,
+      macs: Math.max(0, (input.macs?.length ?? 0) - MAX_MACS),
+    },
     agents,
     workers,
     seats: deriveSeats(agents, workers),
@@ -522,7 +529,7 @@ const assemble = (input: StatusInput) => {
       ),
     projects,
     mergeQueue: deriveMergeQueue(openPullRequests),
-    ...(input.macs === undefined ? {} : { macs: input.macs }),
+    ...(input.macs === undefined ? {} : { macs: input.macs.slice(0, MAX_MACS) }),
   };
 };
 
@@ -532,6 +539,9 @@ const fit = (status: ReturnType<typeof assemble>) => {
     { name: "agents" as const, rows: status.agents as Array<unknown> },
     { name: "workers" as const, rows: status.workers as Array<unknown> },
     { name: "runs" as const, rows: status.runs as Array<unknown> },
+    ...(status.macs === undefined
+      ? []
+      : [{ name: "macs" as const, rows: status.macs as Array<unknown> }]),
     ...status.projects.map((project) => ({
       name: "pullRequests" as const,
       rows: project.pullRequests as Array<unknown>,

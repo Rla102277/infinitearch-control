@@ -33,25 +33,66 @@ describe("parity parsers", () => {
     expect(parseKitCommit("not a revision")).toBeNull();
   });
 
-  it("reads Orca output and the built app version without executing the app", () => {
-    expect(parseOrcaVersion("orca 2.4.1\n")).toBe("orca 2.4.1");
+  it("keeps only a strict version from Orca output or the app plist", () => {
+    expect(parseOrcaVersion("orca 2.4.1\n")).toBe("2.4.1");
+    expect(parseOrcaVersion("2.4.1\n")).toBe("2.4.1");
+    expect(parseOrcaVersion("factory-studio.local 2.4.1")).toBeNull();
+    expect(parseOrcaVersion("Orca CLI version 2.4.1 built on factory.local")).toBeNull();
     expect(parseInstallVersion("<key>CFBundleShortVersionString</key><string>1.8.0</string>")).toBe(
       "1.8.0",
     );
+    expect(
+      parseInstallVersion(
+        "<key>CFBundleShortVersionString</key><string>1.8.0 built on factory.local</string>",
+      ),
+    ).toBeNull();
+    expect(
+      parseInstallVersion(
+        "<key>CFBundleShortVersionString</key><string>factory-studio.local 1.8.0</string>",
+      ),
+    ).toBeNull();
     expect(parseInstallVersion("<plist></plist>")).toBeNull();
   });
 });
 
 describe("collectParity", () => {
-  it("isolates failed command sources and counts capped crews as signed in", async () => {
+  it("caps signed-in crews at twenty and ignores rows with no crew name", async () => {
     const snapshot = await collectParity({
       label: "Synthetic Mac",
       now: 1_800_000_000_000,
       home: "/synthetic/home",
-      run: async (program) =>
-        program === "git"
+      run: async () => ({ ok: false, errorCategory: "failed" }),
+      crews: {
+        ok: true,
+        errorCategory: null,
+        rows: [
+          ...Array.from({ length: 30 }, (_, index) => ({
+            crew: `Synthetic Crew ${index}`,
+            status: "live",
+          })),
+          { id: "synthetic-id-only", status: "live" },
+        ],
+      },
+    });
+
+    expect(snapshot.crewsSignedIn).toHaveLength(20);
+    expect(snapshot.crewsSignedIn?.[0]).toBe("Synthetic Crew 0");
+    expect(snapshot.crewsSignedIn?.[19]).toBe("Synthetic Crew 19");
+    expect(snapshot.crewsSignedIn).not.toContain("synthetic-id-only");
+  });
+
+  it("isolates failed command sources and counts capped crews as signed in", async () => {
+    let gitArgs: ReadonlyArray<string> = [];
+    const snapshot = await collectParity({
+      label: "Synthetic Mac",
+      now: 1_800_000_000_000,
+      home: "/synthetic/home",
+      run: async (program, args) => {
+        if (program === "git") gitArgs = args;
+        return program === "git"
           ? { ok: false, errorCategory: "not-installed" }
-          : { ok: false, errorCategory: "failed" },
+          : { ok: false, errorCategory: "failed" };
+      },
       crews: {
         ok: true,
         errorCategory: null,
@@ -68,6 +109,16 @@ describe("collectParity", () => {
     expect(snapshot.errorCategories.kitCommit).toBe("not-installed");
     expect(snapshot.errorCategories.orcaVersion).toBe("failed");
     expect(snapshot.crewsSignedIn).toEqual(["Synthetic Live", "Synthetic Capped"]);
+    expect(gitArgs).toEqual([
+      "-c",
+      "core.fsmonitor=false",
+      "--no-optional-locks",
+      "-C",
+      "/synthetic/home/Code/infinitearch-agent-kit",
+      "rev-parse",
+      "--short",
+      "HEAD",
+    ]);
   });
 });
 

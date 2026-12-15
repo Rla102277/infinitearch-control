@@ -6,6 +6,10 @@ import * as NodePath from "node:path";
 import { scrub, type ErrorCategory, type Run } from "./factory-status.ts";
 
 const INSTALL_APP = "/Applications/Infinite Arch Factory.app";
+const MAX_PLIST_BYTES = 256 * 1024;
+const VERSION = /^\d+(\.\d+){1,3}([-+][0-9A-Za-z.-]{1,32})?$/;
+const ORCA_VERSION_OUTPUT =
+  /^(?:orca(?:\s+version)?\s+v?)?(\d+(\.\d+){1,3}([-+][0-9A-Za-z.-]{1,32})?)$/i;
 const KIT_PATH = (home: string) => NodePath.join(home, "Code", "infinitearch-agent-kit");
 const PARITY_FIELDS = [
   "kitCommit",
@@ -40,16 +44,17 @@ export const parseKitCommit = (stdout: string): string | null => {
 };
 
 export const parseOrcaVersion = (stdout: string): string | null => {
-  const firstLine = stdout.split(/\r?\n/, 1)[0] ?? "";
-  const version = scrub(firstLine, 80);
-  return /\b\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?\b/.test(version) ? version : null;
+  const output = stdout.trim();
+  const version = ORCA_VERSION_OUTPUT.exec(output)?.[1];
+  return version !== undefined && VERSION.test(version) ? version : null;
 };
 
 export const parseInstallVersion = (plist: string): string | null => {
   const match =
     /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist) ??
     /<key>CFBundleVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
-  return match === null ? null : scrub(match[1], 80) || null;
+  const version = match?.[1]?.trim();
+  return version !== undefined && VERSION.test(version) ? version : null;
 };
 
 const readCommand = async <A>(
@@ -88,11 +93,21 @@ const readInstall = async (): Promise<{
     };
   }
 
+  const plistPath = NodePath.join(INSTALL_APP, "Contents", "Info.plist");
   try {
-    const plist = await NodeFSP.readFile(
-      NodePath.join(INSTALL_APP, "Contents", "Info.plist"),
-      "utf8",
-    );
+    if ((await NodeFSP.stat(plistPath)).size > MAX_PLIST_BYTES) {
+      return {
+        done: { value: true, errorCategory: null },
+        version: { value: null, errorCategory: "too-large" },
+      };
+    }
+    const plist = await NodeFSP.readFile(plistPath, "utf8");
+    if (Buffer.byteLength(plist, "utf8") > MAX_PLIST_BYTES) {
+      return {
+        done: { value: true, errorCategory: null },
+        version: { value: null, errorCategory: "too-large" },
+      };
+    }
     const version = parseInstallVersion(plist);
     return {
       done: { value: true, errorCategory: null },
@@ -109,16 +124,17 @@ const readInstall = async (): Promise<{
   }
 };
 
-const crewNames = (rows: CrewReading["rows"]): ReadonlyArray<string> => [
-  ...new Set(
-    rows.flatMap((row) => {
-      const state = row.status ?? row.state;
-      if (state !== "live" && state !== "capped" && state !== "needs-top-up") return [];
-      const name = scrub(row.crew ?? row.name ?? row.id, 60);
-      return name === "" ? [] : [name];
-    }),
-  ),
-];
+const crewNames = (rows: CrewReading["rows"]): ReadonlyArray<string> => {
+  const names = new Set<string>();
+  for (const row of rows) {
+    const state = row.status ?? row.state;
+    if (state !== "live" && state !== "capped" && state !== "needs-top-up") continue;
+    const name = scrub(row.crew, 60) || scrub(row.name, 60);
+    if (name !== "") names.add(name);
+    if (names.size === 20) break;
+  }
+  return [...names];
+};
 
 /** Collects independent local facts; one unavailable source never hides the others. */
 export const collectParity = async (options: {
@@ -132,7 +148,16 @@ export const collectParity = async (options: {
     readCommand(
       options.run,
       "git",
-      ["-C", KIT_PATH(options.home), "rev-parse", "--short", "HEAD"],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "--no-optional-locks",
+        "-C",
+        KIT_PATH(options.home),
+        "rev-parse",
+        "--short",
+        "HEAD",
+      ],
       parseKitCommit,
     ),
     readInstall(),

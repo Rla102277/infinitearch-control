@@ -263,7 +263,13 @@ const FactoryStatus = Schema.Struct({
     pullRequests: SourceHealth,
   }),
   /** Rows left out to keep the file small, so a count is never shown as the whole. */
-  omitted: Schema.Struct({ agents: Count, workers: Count, runs: Count, pullRequests: Count }),
+  omitted: Schema.Struct({
+    agents: Count,
+    workers: Count,
+    runs: Count,
+    pullRequests: Count,
+    macs: optionalKey(Count),
+  }),
   agents: Schema.Array(Agent),
   workers: Schema.Array(Worker),
   runs: Schema.Array(Run),
