@@ -25,7 +25,7 @@ export const isRow = (value: unknown): value is Row =>
 const rowsOf = (value: unknown): ReadonlyArray<Row> =>
   Array.isArray(value) ? value.filter(isRow) : [];
 const count = (value: unknown) =>
-  Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0;
+  Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 const text = (value: unknown) => scrub(value, MAX_TEXT);
 const textOrNull = (value: unknown) => text(value) || null;
 const only = <const A extends string>(allowed: ReadonlyArray<A>, value: unknown) =>
@@ -265,7 +265,7 @@ export type PublishResult =
   | { readonly published: true; readonly created: boolean; readonly capturedAt: number }
   | {
       readonly published: false;
-      readonly reason: "synthetic" | "not-newer" | "invalid" | ErrorCategory;
+      readonly reason: "synthetic" | "not-newer" | "invalid" | "unsafe-folder" | ErrorCategory;
     };
 
 const gh = async (run: Run, args: ReadonlyArray<string>) => {
@@ -374,6 +374,16 @@ export const prepareSnapshot = (options: {
   }
 };
 
+/** Makes `folder` and leaves it ours alone: owned by this user, with no group or other access. */
+const privateFolder = async (folder: string) => {
+  await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
+  const before = await NodeFSP.stat(folder);
+  if (!before.isDirectory() || before.uid !== process.getuid?.()) return false;
+  // `mkdir` leaves the mode of a folder that was already there.
+  await NodeFSP.chmod(folder, 0o700);
+  return ((await NodeFSP.stat(folder)).mode & 0o077) === 0;
+};
+
 /**
  * Writes `body` as `<label>.json`. The request goes in a private file, not in the arguments: the
  * arguments of a running program are readable by every account on the Mac. Never rejects, and the
@@ -390,13 +400,13 @@ export const uploadSnapshot = async (options: {
   const { run, label, body, capturedAt, folder } = options;
   let draft: string | undefined;
   try {
+    if (!(await privateFolder(folder))) return { published: false, reason: "unsafe-folder" };
     const branch = await ensureBranch(run);
     if (branch !== null) return { published: false, reason: branch };
     const listing = await listStatusFiles(run);
     if (!listing.ok) return { published: false, reason: listing.errorCategory };
     const file = `${label}.json`;
     const sha = listing.files.get(file);
-    await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
     draft = NodePath.join(folder, `.publish.${NodeCrypto.randomUUID()}.tmp`);
     await NodeFSP.writeFile(
       draft,

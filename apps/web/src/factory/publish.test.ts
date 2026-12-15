@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Result from "effect/Result";
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import type { Run } from "../../../../factory/workflows/lib/factory-status";
 import { parseOtherMac, readOtherMacs } from "../../../../factory/workflows/lib/other-macs";
@@ -127,6 +127,10 @@ const fakeGh = (options: {
 };
 
 const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-publish-"));
+const tempFolders = [folder];
+afterAll(() => {
+  for (const path of tempFolders) NodeFS.rmSync(path, { recursive: true, force: true });
+});
 const publish = (run: Run, doc: unknown = stored(), lastPublishedAt = 0, now = NOW) =>
   publishSnapshot({ run, label: "mbp", stored: doc, lastPublishedAt, now, folder });
 const put = (calls: ReadonlyArray<Call>) => calls.find((call) => call.includes("PUT"));
@@ -145,6 +149,60 @@ describe("publishSnapshot", () => {
     expect(calls.flat().some((arg) => arg.includes(requests[0]!.content!))).toBe(false);
     expect(calls.flat().some((arg) => arg.startsWith("content="))).toBe(false);
     expect(NodeFS.readdirSync(folder)).toEqual([]);
+  });
+
+  it("makes a looser existing folder private, and refuses one it cannot trust", async () => {
+    const loose = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "factory-loose-"));
+    tempFolders.push(loose);
+    NodeFS.chmodSync(loose, 0o777);
+    const { run } = fakeGh({});
+    const result = await publishSnapshot({
+      run,
+      label: "mbp",
+      stored: stored(),
+      lastPublishedAt: 0,
+      now: NOW,
+      folder: loose,
+    });
+    expect(result.published).toBe(true);
+    expect(NodeFS.statSync(loose).mode & 0o077).toBe(0);
+    const file = NodePath.join(loose, "not-a-folder");
+    NodeFS.writeFileSync(file, "");
+    const refused = await publishSnapshot({
+      run,
+      label: "mbp",
+      stored: stored(),
+      lastPublishedAt: 0,
+      now: NOW,
+      folder: file,
+    });
+    expect(refused.published).toBe(false);
+  });
+
+  it("keeps the request file private, uniquely named, and removes it on every ending", async () => {
+    const seen: Array<{ name: string; mode: number }> = [];
+    const watching =
+      (end: "ok" | "fail" | "throw"): Run =>
+      async (program, args) => {
+        const input = args[args.indexOf("--input") + 1];
+        if (args.includes("--input") && input !== undefined) {
+          seen.push({ name: NodePath.basename(input), mode: NodeFS.statSync(input).mode & 0o777 });
+          if (end === "throw") throw new Error(TOKEN);
+          if (end === "fail") return { ok: false, errorCategory: "failed" };
+          return { ok: true, stdout: "" };
+        }
+        return fakeGh({ files: [] }).run(program, args);
+      };
+    for (const end of ["ok", "fail", "throw"] as const) {
+      await publish(watching(end));
+      expect(NodeFS.readdirSync(folder)).toEqual([]);
+    }
+    expect(seen).toHaveLength(3);
+    for (const { name, mode } of seen) {
+      expect(mode).toBe(0o600);
+      expect(name).toMatch(/^\.publish\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/);
+    }
+    expect(new Set(seen.map((entry) => entry.name)).size).toBe(3);
   });
 
   it("creates the file, and the branch when it is absent", async () => {
@@ -300,8 +358,8 @@ describe("readMacLabel", () => {
     expect(await readMacLabel(home)).toBe("mini-2");
     NodeFS.writeFileSync(NodePath.join(folder, "mac.json"), JSON.stringify({ label: "mbp" }));
     expect(await readMacLabel(home)).toBe("mbp");
-    NodeFS.rmSync(home, { recursive: true, force: true });
   });
+  afterAll(() => NodeFS.rmSync(home, { recursive: true, force: true }));
 });
 
 describe("readOtherMacs", () => {
