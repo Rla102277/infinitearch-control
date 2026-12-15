@@ -18,7 +18,7 @@ export function Section({
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      className={cn("scroll-mt-4 border-t border-arch-gold pt-4", className)}
+      className={cn("scroll-mt-4 border-t border-arch-gold pt-4 pb-2", className)}
     >
       <h2 id={`${id}-heading`} className="arch-label text-sm font-medium text-arch-gold">
         {label}
