@@ -8,16 +8,8 @@ import { scrub, type ErrorCategory, type Run } from "./factory-status.ts";
 const INSTALL_APP = "/Applications/Infinite Arch Factory.app";
 const MAX_PLIST_BYTES = 256 * 1024;
 const VERSION = /^\d+(\.\d+){1,3}([-+][0-9A-Za-z.-]{1,32})?$/;
-const ORCA_VERSION_OUTPUT =
-  /^(?:orca(?:\s+version)?\s+v?)?(\d+(\.\d+){1,3}([-+][0-9A-Za-z.-]{1,32})?)$/i;
 const KIT_PATH = (home: string) => NodePath.join(home, "Code", "infinitearch-agent-kit");
-const PARITY_FIELDS = [
-  "kitCommit",
-  "installDone",
-  "installVersion",
-  "crewsSignedIn",
-  "orcaVersion",
-] as const;
+const PARITY_FIELDS = ["kitCommit", "installDone", "installVersion", "crewsSignedIn"] as const;
 
 type CrewReading = {
   readonly ok: boolean;
@@ -32,7 +24,6 @@ export type ParitySnapshot = {
   readonly installDone: boolean | null;
   readonly installVersion: string | null;
   readonly crewsSignedIn: ReadonlyArray<string> | null;
-  readonly orcaVersion: string | null;
   readonly errorCategories: Readonly<Record<(typeof PARITY_FIELDS)[number], ErrorCategory | null>>;
 };
 
@@ -56,12 +47,6 @@ export type InstallReader = () => Promise<InstallReading>;
 export const parseKitCommit = (stdout: string): string | null => {
   const commit = stdout.trim();
   return /^[0-9a-f]{4,40}$/i.test(commit) ? commit : null;
-};
-
-export const parseOrcaVersion = (stdout: string): string | null => {
-  const output = stdout.trim();
-  const version = ORCA_VERSION_OUTPUT.exec(output)?.[1];
-  return version !== undefined && VERSION.test(version) ? version : null;
 };
 
 export const parseInstallVersion = (plist: string): string | null => {
@@ -161,11 +146,10 @@ export const collectParity = async (options: {
   readonly now: number;
   readonly home: string;
   readonly runGit: CommandRunner;
-  readonly runOrca: CommandRunner;
   readonly installReader: InstallReader;
   readonly crews: CrewReading;
 }): Promise<ParitySnapshot> => {
-  const [kit, install, crews, orca] = await Promise.all([
+  const [kit, install, crews] = await Promise.all([
     readCommand(
       options.runGit,
       [
@@ -192,7 +176,6 @@ export const collectParity = async (options: {
             errorCategory: options.crews.errorCategory ?? "failed",
           },
     ),
-    readCommand(options.runOrca, ["--version"], parseOrcaVersion),
   ]);
   return {
     label: scrub(options.label, 40) || "This Mac",
@@ -201,20 +184,18 @@ export const collectParity = async (options: {
     installDone: install.done.value,
     installVersion: install.version.value,
     crewsSignedIn: crews.value,
-    orcaVersion: orca.value,
     errorCategories: {
       kitCommit: kit.errorCategory,
       installDone: install.done.errorCategory,
       installVersion: install.version.errorCategory,
       crewsSignedIn: crews.errorCategory,
-      orcaVersion: orca.errorCategory,
     },
   };
 };
 
 type ParityDifference =
   | {
-      readonly kind: "kit-commit" | "orca-version";
+      readonly kind: "kit-commit";
       readonly values: ReadonlyArray<{ readonly mac: string; readonly value: string }>;
     }
   | { readonly kind: "install-missing"; readonly macs: ReadonlyArray<string> }
@@ -227,7 +208,7 @@ type ParityDifference =
 
 const differingValues = (
   macs: ReadonlyArray<ParityComparable>,
-  field: "kitCommit" | "orcaVersion",
+  field: "kitCommit",
 ): ReadonlyArray<{ readonly mac: string; readonly value: string }> => {
   const values = macs.flatMap((mac) => {
     const value = mac[field];
@@ -238,7 +219,7 @@ const differingValues = (
 
 type ParityComparable = Pick<
   ParitySnapshot,
-  "label" | "kitCommit" | "installDone" | "crewsSignedIn" | "orcaVersion"
+  "label" | "kitCommit" | "installDone" | "crewsSignedIn"
 >;
 
 /** Finds only differences supported by known values; null means that Mac has not reported it. */
@@ -270,8 +251,5 @@ export const compareParity = (
       differences.push({ kind: "crew-sign-in", crew, signedIn, notSignedIn });
     }
   }
-
-  const versions = differingValues(macs, "orcaVersion");
-  if (versions.length > 0) differences.push({ kind: "orca-version", values: versions });
   return differences;
 };

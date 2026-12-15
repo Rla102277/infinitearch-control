@@ -7,7 +7,7 @@ Status: approved to build, Dec 15 2026. Built by the factory, not by hand.
 
 One desktop app where Randy sees and steers his whole software factory: every job, every crew, every seat, every PR, everything that needs him. It is T3 Code underneath (threads, worktrees, providers, workflows, phone app), with an Infinite Arch Factory layer on top.
 
-Success in one sentence: Randy opens the app and within 3 seconds knows what is building, who is building it, what is blocked, and what needs him, without opening Orca, GitHub or a terminal.
+Success in one sentence: Randy opens the app and within 3 seconds knows what is building, who is building it, what is blocked, and what needs him, without opening another app, GitHub or a terminal.
 
 ## Ground rules
 
@@ -38,7 +38,7 @@ Infinite Arch, almanac style, light only.
 1. Pick which chat is the Foreman (per project) and keep that choice.
 2. See the Foreman's latest reply and state (working, waiting, done).
 3. Send the Foreman a message; optionally steer the running turn.
-4. Open that chat in Orca or as a T3 thread.
+4. Open that chat as a thread of this app.
 
 ### B. Jobs (the live board)
 
@@ -58,7 +58,7 @@ Infinite Arch, almanac style, light only.
 
 ### D. The team
 
-15. Org chart of seats and who holds each right now: CTO (Opus), Product Manager (Sonnet), Foreman (Sonnet in Orca), Security and Risk (Opus), Design lead, QA, Reviewer A, Reviewer B, Integrator, Senior 1 and 2, Juniors 1 to 5.
+15. Org chart of seats and who holds each right now: CTO (Opus), Product Manager (Sonnet), Foreman (Sonnet, a thread of this app), Security and Risk (Opus), Design lead, QA, Reviewer A, Reviewer B, Integrator, Senior 1 and 2, Juniors 1 to 5.
 16. Each seat shows its crew and model, its current job, and idle or busy.
 17. Claude Agent Team teammates and Grok subagents appear under their parent worker.
 
@@ -105,15 +105,16 @@ Infinite Arch, almanac style, light only.
 ### L. Three Macs
 
 37. This Mac is live. The Studio, Pro and Air each publish a status snapshot to GitHub (a `factory-status` branch in `Rla102277/ArchambaultAi`, one JSON per Mac, every 5 minutes while that Mac's factory runs). The app shows the other two read-only with the snapshot's age.
-38. Parity per Mac: kit commit, install done, crews signed in, Orca version. Differences flagged.
+38. Parity per Mac: kit commit, install done, crews signed in. Differences flagged.
 39. Never a control for another Mac. Switching Macs stays push and pull.
 
 ## How the data flows
 
-- A T3 workflow `factory-status` (in `factory/workflows/`, installed to `~/.t3/workflows/`) runs every 2 minutes on each Mac: `orca agent list --json`, `orca orchestration worker-list --json`, `orca orchestration run-list --json`, `gh pr list` per project, and `~/Code/infinitearch-agent-kit/bin/factory-probe` every 15 minutes or on demand. It writes one JSON document to the workflow store (`factory.status`) and, every 5 minutes, to the GitHub status branch.
-- The Factory pages read that document. If the web client cannot read the workflow store through existing RPCs, the CTO adds the smallest possible server RPC for it.
+- This app's own server builds the document when the page asks for it (the `factory.status` RPC runs `collectStatus` from `factory/workflows/lib/factory-status.ts`). It keeps the answer in memory for about 20 seconds, runs one collection at a time, and keeps the last document if a read fails. No workflow, no Labs setting and no workflow store is needed.
+- It reads this app's own data through `infinitearch-factory`: `project list`, `thread list --all-projects --subagents --detail 12` (every thread is an agent; a subagent thread is also a worker) and `workflow list`. It reads `git worktree list --porcelain` in each project folder, `gh pr list` per listed project, and `~/Code/infinitearch-agent-kit/bin/factory-probe` at most every 15 minutes, never waited for by a read.
+- The optional `factory-status` and `factory-publish` workflows (in `factory/workflows/`) can still write the document to the workflow store and, every 5 minutes, to the GitHub status branch for the other Macs.
 - Foreman messages go to a thread of this app through its own start-turn command; the pick per project is saved in `factory.foremanThreads`. Answers to bake-off picks and decisions through `t3 workflow signal`.
-- The data contract lives in `apps/web/src/factory/types.ts`. `~/Code/.factory-fixtures/factory-snapshot.json` (kept outside the repo because this fork is public) is a real snapshot from the MacBook Pro on Dec 15 2026; tests and the bake-off use it. Nothing invented is shown as real.
+- The data contract lives in `apps/web/src/factory/types.ts`, and `apps/web/src/factory/types.test.ts` checks the collector against it. The committed fixture is synthetic. Nothing invented is shown as real.
 
 ## Waves
 

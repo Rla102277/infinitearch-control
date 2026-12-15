@@ -21,7 +21,6 @@ export interface OtherMac {
   readonly kitCommit: string | null;
   readonly installDone: boolean;
   readonly crewsSignedIn: ReadonlyArray<string>;
-  readonly orcaVersion: string | null;
 }
 
 export interface OtherMacReading {

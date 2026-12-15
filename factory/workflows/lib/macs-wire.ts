@@ -23,7 +23,6 @@ export interface OtherMacEntry {
   readonly kitCommit: string | null;
   readonly installDone: boolean | null;
   readonly crewsSignedIn: ReadonlyArray<string> | null;
-  readonly orcaVersion: string | null;
 }
 
 export interface OtherMacsDocument {
@@ -64,7 +63,6 @@ export const cleanEntry = (value: unknown): OtherMacEntry | undefined => {
     kitCommit: orNull(scrub(value.kitCommit, 40)),
     installDone: typeof value.installDone === "boolean" ? value.installDone : null,
     crewsSignedIn: crews,
-    orcaVersion: orNull(scrub(value.orcaVersion, 40)),
   };
 };
 
@@ -187,8 +185,8 @@ export const collectOtherMacs = async (options: {
     return done(
       read.macs.flatMap(({ mac, ageMs, snapshot }) => {
         // The snapshot cannot say "no answer" for these two, so a Mac that sent no crew rows at all,
-        // or no kit commit, Orca version or install, is shown as not collected, not as no and none.
-        const noInstall = !mac.installDone && mac.kitCommit === null && mac.orcaVersion === null;
+        // or no kit commit or install, is shown as not collected, not as no and none.
+        const noInstall = !mac.installDone && mac.kitCommit === null;
         const entry = cleanEntry({
           ...mac,
           ageMs,

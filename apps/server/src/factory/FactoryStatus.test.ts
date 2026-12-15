@@ -1,172 +1,141 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
 
-import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
 import * as FactoryStatus from "./FactoryStatus.ts";
 
-const withStatus = <A, E>(
-  use: Effect.Effect<A, E, FactoryStatus.FactoryStatus | SqlClient.SqlClient>,
-  migrate: boolean,
-) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-factory-status-" });
-    const database = NodeSqliteClient.layer({
-      filename: path.join(directory, "state.sqlite"),
-    });
-    const migrations = migrate
-      ? Layer.effectDiscard(WorkflowsMigration).pipe(Layer.provide(database))
-      : Layer.empty;
-    const statusLayer = FactoryStatus.layer.pipe(
-      Layer.provideMerge(Layer.merge(database, migrations)),
-    );
-    return yield* Effect.provide(use, statusLayer);
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+const MINUTE = 60_000;
 
-it.effect("returns the stored factory status JSON text", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`
-        INSERT INTO workflow_store (key, value_json, updated_at)
-        VALUES ('factory.status', '{"schemaVersion":1}', '2026-12-15T12:00:00.000Z')
-      `;
-      const status = yield* FactoryStatus.FactoryStatus;
-      assert.equal(yield* status.read(), '{"schemaVersion":1}');
-    }),
-    true,
-  ),
-);
+const withCollector = <A, E>(
+  collect: FactoryStatus.Collect,
+  use: Effect.Effect<A, E, FactoryStatus.FactoryStatus>,
+) => Effect.provide(use, FactoryStatus.layerWith(collect)).pipe(Effect.scoped);
 
-it.effect("returns null when the factory status row is missing", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const status = yield* FactoryStatus.FactoryStatus;
-      assert.equal(yield* status.read(), null);
-    }),
-    true,
-  ),
-);
-
-it.effect("returns null instead of a defect when the workflow store table is missing", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const status = yield* FactoryStatus.FactoryStatus;
-      const exit = yield* Effect.exit(status.read());
-      assert.isTrue(Exit.isSuccess(exit));
-      if (Exit.isSuccess(exit)) assert.equal(exit.value, null);
-    }),
-    false,
-  ),
-);
-
-it.effect(
-  "returns null for an oversized stored value and returns a value just below the limit",
-  () =>
-    withStatus(
+it.effect("collects on the first read and serves the cached document for 20 seconds", () => {
+  const calls: Array<{ readonly probeDue: boolean }> = [];
+  let foreground = 0;
+  return Effect.gen(function* () {
+    const probes = yield* Queue.unbounded<void>();
+    yield* withCollector(
+      async ({ probeDue }) => {
+        calls.push({ probeDue });
+        if (probeDue) Queue.offerUnsafe(probes, undefined);
+        else foreground += 1;
+        return { schemaVersion: 1, collected: foreground };
+      },
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         const status = yield* FactoryStatus.FactoryStatus;
-        const justUnder = "x".repeat(64 * 1024 - 1);
-        yield* sql`
-        INSERT INTO workflow_store (key, value_json, updated_at)
-        VALUES ('factory.status', ${justUnder}, '2026-12-15T12:00:00.000Z')
-      `;
-        assert.equal(yield* status.read(), justUnder);
-        const oversized = "x".repeat(64 * 1024 + 1);
-        yield* sql`
-        UPDATE workflow_store
-        SET value_json = ${oversized}
-        WHERE key = 'factory.status'
-      `;
-        assert.equal(yield* status.read(), null);
+        const first = yield* status.read();
+        assert.equal(first, '{"schemaVersion":1,"collected":1}');
+        yield* TestClock.adjust(19_000);
+        assert.equal(yield* status.read(), first);
+        yield* Queue.take(probes);
+        // One foreground collection, and the first probe in the background.
+        assert.deepEqual(calls, [{ probeDue: false }, { probeDue: true }]);
+        yield* TestClock.adjust(2_000);
+        assert.notEqual(yield* status.read(), first);
       }),
-      true,
-    ),
-);
-
-it.effect("uses UTF-8 bytes when checking the stored factory status size", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const status = yield* FactoryStatus.FactoryStatus;
-      const underByteCount = 64 * 1024 - 1;
-      const underCharacterCount = Math.floor(underByteCount / 3);
-      const multibyte = "界".repeat(underCharacterCount);
-      assert.equal(Buffer.byteLength(multibyte, "utf8"), underCharacterCount * 3);
-      assert.isBelow(multibyte.length, 64 * 1024);
-      yield* sql`
-        INSERT INTO workflow_store (key, value_json, updated_at)
-        VALUES ('factory.status', ${multibyte}, '2026-12-15T12:00:00.000Z')
-      `;
-      assert.equal(yield* status.read(), multibyte);
-
-      const overInBytes = "界".repeat((64 * 1024) / 3 + 1);
-      yield* sql`
-        UPDATE workflow_store
-        SET value_json = ${overInBytes}
-        WHERE key = 'factory.status'
-      `;
-      assert.equal(yield* status.read(), null);
-    }),
-    true,
-  ),
-);
-
-it.effect("returns exactly 64 KB and rejects one byte more", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const status = yield* FactoryStatus.FactoryStatus;
-      const exact = "x".repeat(64 * 1024);
-      yield* sql`
-        INSERT INTO workflow_store (key, value_json, updated_at)
-        VALUES ('factory.status', ${exact}, '2026-12-15T12:00:00.000Z')
-      `;
-      assert.equal(yield* status.read(), exact);
-
-      yield* sql`
-        UPDATE workflow_store
-        SET value_json = ${"x".repeat(64 * 1024 + 1)}
-        WHERE key = 'factory.status'
-      `;
-      assert.equal(yield* status.read(), null);
-    }),
-    true,
-  ),
-);
-
-it.effect("surfaces a workflow store read failure that is not a missing table", () =>
-  withStatus(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP TABLE workflow_store`;
-      yield* sql`
-        CREATE VIEW workflow_store AS
-        SELECT value_json FROM missing_factory_read_dependency
-      `;
-      const status = yield* FactoryStatus.FactoryStatus;
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(status.read())));
-    }),
-    true,
-  ),
-);
-
-it.effect("does not treat a mixed interruption and missing-table cause as missing", () =>
-  Effect.sync(() => {
-    const mixed = Cause.combine(Cause.die(new Error("no such table: workflow_store")))(
-      Cause.interrupt(),
     );
-    assert.isTrue(Cause.hasInterrupts(mixed));
-    assert.isFalse(FactoryStatus.isMissingWorkflowStore(mixed));
+  });
+});
+
+it.effect("starts one collection for readers that arrive together", () => {
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return Effect.gen(function* () {
+    const started = yield* Queue.unbounded<void>();
+    yield* withCollector(
+      async ({ probeDue }) => {
+        if (!probeDue) {
+          calls += 1;
+          Queue.offerUnsafe(started, undefined);
+        }
+        await gate;
+        return { schemaVersion: 1 };
+      },
+      Effect.gen(function* () {
+        const status = yield* FactoryStatus.FactoryStatus;
+        const readers = [
+          yield* Effect.forkChild(status.read()),
+          yield* Effect.forkChild(status.read()),
+        ];
+        yield* Queue.take(started);
+        release();
+        const texts = yield* Effect.forEach(readers, Fiber.join);
+        assert.deepEqual(texts, ['{"schemaVersion":1}', '{"schemaVersion":1}']);
+        assert.equal(calls, 1);
+      }),
+    );
+  });
+});
+
+it.effect("keeps the last document when a later collection fails", () => {
+  let fail = false;
+  return withCollector(
+    async () => {
+      if (fail) throw new Error("synthetic failure");
+      return { schemaVersion: 1, ok: true };
+    },
+    Effect.gen(function* () {
+      const status = yield* FactoryStatus.FactoryStatus;
+      const first = yield* status.read();
+      fail = true;
+      yield* TestClock.adjust(MINUTE);
+      assert.equal(yield* status.read(), first);
+    }),
+  );
+});
+
+it.effect("has no document, not a failure, when the first collection fails", () =>
+  withCollector(
+    async () => {
+      throw new Error("synthetic failure");
+    },
+    Effect.gen(function* () {
+      const status = yield* FactoryStatus.FactoryStatus;
+      assert.equal(yield* status.read(), null);
+    }),
+  ),
+);
+
+it.effect("probes at most every 15 minutes and again when refreshed", () =>
+  Effect.gen(function* () {
+    const probes = yield* Queue.unbounded<void>();
+    yield* withCollector(
+      async ({ probeDue }) => {
+        if (probeDue) Queue.offerUnsafe(probes, undefined);
+        return { schemaVersion: 1 };
+      },
+      Effect.gen(function* () {
+        const status = yield* FactoryStatus.FactoryStatus;
+        yield* status.read();
+        yield* Queue.take(probes);
+        yield* TestClock.adjust(14 * MINUTE);
+        yield* status.read();
+        // Not yet due: the next probe to arrive is the one after the 15 minutes.
+        yield* TestClock.adjust(2 * MINUTE);
+        yield* status.read();
+        yield* Queue.take(probes);
+        assert.equal(yield* Queue.size(probes), 0);
+        yield* status.refresh();
+        yield* status.read();
+        yield* Queue.take(probes);
+      }),
+    );
   }),
+);
+
+it.effect("does not take a document larger than the limit", () =>
+  withCollector(
+    async () => ({ schemaVersion: 1, filler: "x".repeat(64 * 1024) }),
+    Effect.gen(function* () {
+      const status = yield* FactoryStatus.FactoryStatus;
+      assert.equal(yield* status.read(), null);
+    }),
+  ),
 );

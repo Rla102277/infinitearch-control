@@ -2,7 +2,7 @@ import type { FactoryStatus } from "../../types";
 
 export type MacRecord = NonNullable<FactoryStatus["otherMacs"]>[number];
 
-const PARITY_FIELDS = ["kitCommit", "installDone", "crewsSignedIn", "orcaVersion"] as const;
+const PARITY_FIELDS = ["kitCommit", "installDone", "crewsSignedIn"] as const;
 export type ParityField = (typeof PARITY_FIELDS)[number];
 
 /** A snapshot older than this missed three publishes, which come every five minutes. */
@@ -28,8 +28,6 @@ const valueOf = (mac: MacRecord, field: ParityField): string | null => {
   switch (field) {
     case "kitCommit":
       return mac.kitCommit;
-    case "orcaVersion":
-      return mac.orcaVersion;
     case "installDone":
       return mac.installDone === null ? null : mac.installDone ? "done" : "not done";
     case "crewsSignedIn":

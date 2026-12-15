@@ -10,8 +10,18 @@ import { ciFromStatusCheckRollup, deriveMergeQueue, parseLatestGateComment } fro
 import { collectOtherMacs } from "./macs-wire.ts";
 import { deriveSeats } from "./seats.ts";
 import { readProjectHealth, type ProjectHealth } from "./project-health.ts";
-import { readWorkerList, workerFlag, type WorkerRow } from "./worker-health.ts";
-import { deriveJobCrew, deriveJobProject, deriveJobRunKey, deriveJobSeat } from "./job-facts.ts";
+import {
+  agentRow,
+  type AppProject,
+  type AppThread,
+  type AppWorktree,
+  readAppProjects,
+  readAppRuns,
+  readAppThreads,
+  readWorktrees,
+  runRow,
+  workerRows,
+} from "./app-threads.ts";
 import { collectParity, readInstall, type InstallReader, type ParitySnapshot } from "./parity.ts";
 
 export const MAX_STATUS_BYTES = 64 * 1024;
@@ -21,7 +31,6 @@ const DAY_MS = 24 * 60 * 60_000;
 const MERGED_FOR_MS = 14 * DAY_MS;
 const MAX_PROJECTS = 12;
 const MAX_MACS = 3;
-const MAX_MESSAGE = 280;
 
 const ERROR_CATEGORIES = [
   "not-installed",
@@ -37,7 +46,7 @@ export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 
 type Failed = { readonly ok: false; readonly errorCategory: ErrorCategory };
 type Reading<A> = { readonly ok: true; readonly value: A } | Failed;
-type Row = Readonly<Record<string, unknown>>;
+export type Row = Readonly<Record<string, unknown>>;
 
 const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null;
 const failed = (errorCategory: ErrorCategory): Failed => ({ ok: false, errorCategory });
@@ -93,19 +102,19 @@ export const scrub = (value: unknown, max: number): string => {
   return `${clean.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "")}…`;
 };
 
-const orNull = (text: string) => (text === "" ? null : text);
+export const orNull = (text: string) => (text === "" ? null : text);
 /** A short hash of an internal id: it names the row again in the next reading and opens nothing. */
-const keyOf = (id: unknown) =>
+export const keyOf = (id: unknown) =>
   NodeCrypto.createHash("sha256").update(String(id)).digest("hex").slice(0, 12);
-const oneOf = <const A extends string>(allowed: ReadonlyArray<A>, value: unknown) =>
+export const oneOf = <const A extends string>(allowed: ReadonlyArray<A>, value: unknown) =>
   allowed.find((word) => word === value) ?? ("unknown" as const);
 /** The last moment a `Date` can hold. */
 const LATEST_DATE = 8_640_000_000_000_000;
-const instant = (value: unknown) => {
+export const instant = (value: unknown) => {
   const at = typeof value === "string" ? Date.parse(value) : Number(value);
   return at > 0 && at <= LATEST_DATE ? Math.trunc(at) : 0;
 };
-const waveOf = (text: unknown) => {
+export const waveOf = (text: unknown) => {
   const found = /\bwave[-_ ]?(\d{1,2})(?!\d)/i.exec(typeof text === "string" ? text : "");
   return found === null ? null : Number(found[1]);
 };
@@ -191,33 +200,7 @@ const health = (reading: Reading<unknown>, at: number): SourceHealth => ({
 });
 const rowsOf = <A>(reading: Reading<ReadonlyArray<A>>) => (reading.ok ? reading.value : []);
 
-const REF = /^refs\/heads\//;
-
-/**
- * Where a worktree id such as `<repo id>::…/workspaces/<project>/<worktree>` points. Orca's list
- * gives the label that agents carry too, and the branch. It drops a worktree once that is removed,
- * and then only the folders are left to go by.
- */
-const placeOf = (
-  id: unknown,
-  worktrees: ReadonlyMap<unknown, Row>,
-  projects: ReadonlyArray<FactoryProject>,
-) => {
-  const listed = worktrees.get(id);
-  const path = typeof id === "string" ? id.split("::")[1] : undefined;
-  // Scrubbed whole, so a home folder is gone before its name could pass for a project.
-  const folders = scrub(path, 1_000)
-    .split(/[/\\]/)
-    .filter((folder) => folder !== "" && folder !== "~");
-  const folder = folders.at(-1);
-  const branch = scrub(String(listed?.branch ?? "").replace(REF, ""), 80);
-  return {
-    project: projectOf(listed?.isMainWorktree === true ? folder : folders.at(-2), projects),
-    worktree: orNull(scrub(listed?.displayName, 60) || scrub(folder, 60)),
-    ...(branch === "" ? {} : { branch }),
-  };
-};
-const projectOf = (folder: unknown, projects: ReadonlyArray<FactoryProject>) => {
+export const projectOf = (folder: unknown, projects: ReadonlyArray<FactoryProject>) => {
   if (typeof folder !== "string") return null;
   const name = folder.toLowerCase();
   const known = projects.find(
@@ -225,110 +208,6 @@ const projectOf = (folder: unknown, projects: ReadonlyArray<FactoryProject>) => 
   );
   return known?.key ?? orNull(scrub(folder, 60));
 };
-
-const AGENT_STATES = ["working", "blocked", "waiting", "done"] as const;
-
-const agentRow = (row: Row, projects: ReadonlyArray<FactoryProject>) => ({
-  key: keyOf(row.orcaSessionId ?? row.paneKey),
-  kind: oneOf(["chat", "terminal"], row.kind),
-  crew: orNull(scrub(row.agent, 40)),
-  state: oneOf(AGENT_STATES, row.state),
-  project: projectOf(row.repo, projects),
-  worktree: orNull(scrub(row.workspace, 60)),
-  title: scrub(row.title, 120),
-  lastAssistantMessage: orNull(scrub(row.lastAssistantMessage, MAX_MESSAGE)),
-  updatedAt: instant(row.updatedAt),
-});
-
-/** The parts read of a `worker-list --full` row. Orca forgets most of them once a worker ends. */
-export interface RawWorker extends WorkerRow {
-  readonly dispatchId?: unknown;
-  readonly runId?: unknown;
-  readonly title?: unknown;
-  readonly displayName?: unknown;
-  readonly agentId?: unknown;
-  readonly workerState?: unknown;
-  readonly resource?: { readonly worktreeId?: unknown } | null | undefined;
-  readonly projection?:
-    | {
-        readonly outcome?: unknown;
-        readonly provider?: { readonly id?: unknown; readonly model?: unknown } | null | undefined;
-        readonly workspace?: { readonly id?: unknown } | null | undefined;
-        readonly stage?: { readonly modelWait?: { readonly since?: unknown } } | undefined;
-        readonly liveness?: { readonly verdict?: unknown; readonly reason?: unknown } | undefined;
-        readonly evidence?: { readonly lastObservedAt?: unknown } | undefined;
-        readonly attention?: { readonly categories?: unknown } | undefined;
-      }
-    | undefined;
-}
-
-// These say how a worker stands and ask nothing of anyone.
-const DESCRIPTIVE: ReadonlyArray<unknown> = ["root_completion", "stale"];
-
-const stageOf = (row: RawWorker, waitsOnPerson: boolean) => {
-  const { workerState: state, projection } = row;
-  if (state === "succeeded") return "done";
-  if (state === "failed" || state === "stopped") return state;
-  if (waitsOnPerson) return "needs-you";
-  if (projection?.liveness?.verdict === "live" || projection?.outcome === "in_progress") {
-    return "building";
-  }
-  if (state === "ready" || state === "queued" || state === "pending") return "queued";
-  return "unknown";
-};
-
-const workerRow = (
-  row: RawWorker,
-  worktrees: ReadonlyMap<unknown, Row>,
-  projects: ReadonlyArray<FactoryProject>,
-  now: number,
-) => {
-  const { projection } = row;
-  const listed = worktrees.get(projection?.workspace?.id ?? row.resource?.worktreeId);
-  const path = projection?.workspace?.id ?? row.resource?.worktreeId;
-  const place = placeOf(path, worktrees, projects);
-  const providerId = projection?.provider?.id;
-  const modelId = projection?.provider?.model;
-  const crew = deriveJobCrew(providerId, modelId) ?? deriveJobCrew(row.agentId, modelId);
-  const project =
-    place.project ?? deriveJobProject(projection?.workspace?.id ?? listed?.worktree, projects);
-  const seat = deriveJobSeat(row.title ?? row.displayName ?? listed?.displayName);
-  const categories = projection?.attention?.categories;
-  const attention = (Array.isArray(categories) ? categories : [])
-    .filter((word) => !DESCRIPTIVE.includes(word))
-    .slice(0, 4)
-    .map((word) => scrub(word, 60));
-  const stage = stageOf(row, attention.length > 0);
-  const liveness = oneOf(["live", "exited", "unverifiable"], projection?.liveness?.verdict);
-  // `liveness.observedAt` is when Orca looked, which is always now. This is when the worker last
-  // did something, or when the model it waits on went quiet.
-  const updatedAt = instant(
-    projection?.stage?.modelWait?.since ?? projection?.evidence?.lastObservedAt ?? 0,
-  );
-  const runKey = deriveJobRunKey(row.runId);
-  return {
-    key: keyOf(row.dispatchId),
-    state: scrub(row.workerState, 40),
-    stage,
-    liveness,
-    flag: workerFlag(stage, liveness, projection?.liveness?.reason, updatedAt, now),
-    attention,
-    project,
-    worktree: place.worktree,
-    ...(place.branch === undefined ? {} : { branch: place.branch }),
-    crew,
-    model: orNull(scrub(modelId, 80)),
-    ...(runKey === null ? {} : { runKey }),
-    ...(seat === null ? {} : { seat }),
-    ...(updatedAt === 0 ? {} : { updatedAt }),
-  };
-};
-
-const runRow = (row: Row) => ({
-  key: keyOf(row.id),
-  objective: scrub(row.objective, 160),
-  wave: waveOf(row.objective),
-});
 
 const CREW_STATES = [
   "live",
@@ -505,12 +384,13 @@ export interface StatusInput {
   readonly now: number;
   readonly mac: string;
   readonly projects: Reading<ReadonlyArray<FactoryProject>>;
-  readonly agents: Reading<ReadonlyArray<Row>>;
-  readonly workers: Reading<ReadonlyArray<RawWorker>>;
-  readonly workerOmitted?: number;
-  readonly workerErrorCategory?: ErrorCategory;
+  /** This app's threads: the chats are the agents, the subagents among them the workers. */
+  readonly threads: Reading<ReadonlyArray<AppThread>>;
+  readonly threadsOmitted?: number;
+  /** Only the folders come from here, to name each thread's project. */
+  readonly appProjects: Reading<ReadonlyArray<AppProject>>;
   /** Only names and branches come from here, so a failure shows in no source. */
-  readonly worktrees: Reading<ReadonlyArray<Row>>;
+  readonly worktrees: Reading<ReadonlyArray<AppWorktree>>;
   readonly runs: Reading<ReadonlyArray<Row>>;
   readonly crews: Crews;
   readonly pullRequests: ReadonlyMap<string, Reading<ReadonlyArray<RawPullRequest>>>;
@@ -527,7 +407,11 @@ const workerRetention = (stage: string) => {
 const assemble = (input: StatusInput) => {
   const { now } = input;
   const known = rowsOf(input.projects);
-  const worktrees = new Map(rowsOf(input.worktrees).map((row) => [row.id, row]));
+  const context = {
+    projects: new Map(rowsOf(input.appProjects).map((project) => [project.id, project])),
+    known,
+    worktrees: new Map(rowsOf(input.worktrees).map((worktree) => [worktree.path, worktree])),
+  };
   const projects = known.map((project) =>
     projectRow(
       project,
@@ -536,16 +420,18 @@ const assemble = (input: StatusInput) => {
       now,
     ),
   );
+  const threads = rowsOf(input.threads);
   // The most useful rows lead each list, because `fit` cuts from the end.
-  const agents = rowsOf(input.agents)
-    .map((row) => agentRow(row, known))
+  const agents = threads
+    .map((thread) => agentRow(thread, context))
     .toSorted(
       (a, b) =>
         Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt,
     );
-  const workers = rowsOf(input.workers)
-    .map((row) => workerRow(row, worktrees, known, now))
-    .toSorted((a, b) => workerRetention(a.stage) - workerRetention(b.stage));
+  const built = workerRows(threads, context, now);
+  const workers = built.rows.toSorted(
+    (a, b) => workerRetention(a.stage) - workerRetention(b.stage),
+  );
   const unread = projects.find((project) => !project.source.ok);
   const openPullRequests = projects.flatMap((project) =>
     project.pullRequests
@@ -575,11 +461,8 @@ const assemble = (input: StatusInput) => {
     mac: { label: input.mac },
     capturedAt: now,
     sources: {
-      agents: health(input.agents, now),
-      workers:
-        input.workerErrorCategory === undefined
-          ? health(input.workers, now)
-          : health(failed(input.workerErrorCategory), now),
+      agents: health(input.threads, now),
+      workers: health(input.threads, now),
       runs: health(input.runs, now),
       crews: input.crews.source,
       pullRequests: input.projects.ok
@@ -587,8 +470,8 @@ const assemble = (input: StatusInput) => {
         : health(input.projects, now),
     },
     omitted: {
-      agents: 0,
-      workers: input.workerOmitted ?? 0,
+      agents: input.threadsOmitted ?? 0,
+      workers: built.omitted,
       runs: 0,
       pullRequests: 0,
       macs: Math.max(0, (input.macs?.length ?? 0) - MAX_MACS),
@@ -661,7 +544,7 @@ export const buildStatus = (input: StatusInput): Status => fit(assemble(input));
 // Reading the sources
 
 /** What to run. Each is one fixed program, so no source can name another. */
-export type Program = "orca" | "gh" | "probe" | "git";
+export type Program = "app" | "gh" | "probe" | "git";
 type Output = { readonly ok: true; readonly stdout: string } | Failed;
 export type Run = (program: Program, args: ReadonlyArray<string>) => Promise<Output>;
 
@@ -671,9 +554,13 @@ const PROGRAMS: Readonly<
     { readonly timeout: number; readonly paths: (home: string) => ReadonlyArray<string> }
   >
 > = {
-  orca: {
-    timeout: 20_000,
-    paths: () => ["/usr/local/bin/orca", "/Applications/Orca.app/Contents/Resources/bin/orca"],
+  // This app's own command, which finds the running server through its base folder.
+  app: {
+    timeout: 30_000,
+    paths: (home) => [
+      NodePath.join(home, ".local/bin/infinitearch-factory"),
+      NodePath.join(home, ".infinitearch-factory/bin/infinitearch-factory"),
+    ],
   },
   gh: { timeout: 20_000, paths: () => ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"] },
   git: { timeout: 20_000, paths: () => ["/usr/bin/git"] },
@@ -697,7 +584,13 @@ const firstExecutable = async (paths: ReadonlyArray<string>) => {
 
 /** Runs a program without a shell. What it printed on failure may hold a key, so it is dropped. */
 export const runIn =
-  (home: string, user: string, signal?: AbortSignal): Run =>
+  (
+    home: string,
+    user: string,
+    signal?: AbortSignal,
+    /** The folder of the app whose server `app` reads. Defaults to the app's own folder. */
+    baseDir = NodePath.join(home, ".infinitearch-factory"),
+  ): Run =>
   async (program, args) => {
     const { timeout, paths } = PROGRAMS[program];
     const file = await firstExecutable(paths(home));
@@ -722,6 +615,7 @@ export const runIn =
             NO_COLOR: "1",
             GH_PROMPT_DISABLED: "1",
             GH_NO_UPDATE_NOTIFIER: "1",
+            ...(program === "app" ? { T3CODE_HOME: baseDir } : {}),
           },
         },
         (error, stdout) => {
@@ -738,7 +632,7 @@ export const runIn =
   };
 
 /** The rows `pick` finds in a program's JSON. Never rejects. */
-const readRows = async <A = Row>(
+export const readRows = async <A = Row>(
   run: Run,
   program: Program,
   args: ReadonlyArray<string>,
@@ -855,11 +749,21 @@ export const collectStatus = async (options: {
     return readings;
   };
   const mac = config.ok ? config.value.mac : "This Mac";
-  const [agents, workers, worktrees, runs, crews, pullRequests] = await Promise.all([
-    readRows(run, "orca", ["agent", "list", "--json"], (output) => output.result.agents),
-    readWorkerList((args) => run("orca", args)),
-    readRows(run, "orca", ["worktree", "list", "--json"], (output) => output.result.worktrees),
-    readRows(run, "orca", ["orchestration", "run-list", "--json"], (output) => output.result.runs),
+  const readApp = async () => {
+    const [appProjects, threads, runs] = await Promise.all([
+      readAppProjects(run),
+      readAppThreads(run),
+      readAppRuns(run),
+    ]);
+    // The folders of the app's projects are the ones to list checkouts of.
+    const worktrees = await readWorktrees(
+      run,
+      appProjects.ok ? appProjects.value.map(({ root }) => root) : [],
+    );
+    return { appProjects, threads, runs, worktrees };
+  };
+  const [app, crews, pullRequests] = await Promise.all([
+    readApp(),
     readCrews(),
     readAllPullRequests(),
   ]);
@@ -868,7 +772,6 @@ export const collectStatus = async (options: {
     now,
     home,
     runGit: (args) => run("git", args),
-    runOrca: (args) => run("orca", args),
     installReader: options.installReader ?? readInstall,
     crews: {
       ok: crews.source.ok,
@@ -883,12 +786,11 @@ export const collectStatus = async (options: {
     now,
     mac,
     projects: config.ok ? { ok: true, value: projects } : config,
-    agents,
-    workers: { ok: true, value: workers.rows },
-    workerOmitted: workers.omitted,
-    ...(workers.errorCategory === undefined ? {} : { workerErrorCategory: workers.errorCategory }),
-    worktrees,
-    runs,
+    appProjects: app.appProjects,
+    threads: app.threads,
+    ...(app.threads.ok ? { threadsOmitted: app.threads.omitted } : {}),
+    worktrees: app.worktrees,
+    runs: app.runs,
     crews,
     pullRequests,
     macs: [parity],

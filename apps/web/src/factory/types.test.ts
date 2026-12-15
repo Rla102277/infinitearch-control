@@ -6,23 +6,22 @@ import * as NodeURL from "node:url";
 import * as Result from "effect/Result";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type {
+  AppProject,
+  AppThread,
+  AppWorktree,
+} from "../../../../factory/workflows/lib/app-threads";
 import {
   buildStatus,
   collectStatus,
   MAX_STATUS_BYTES,
   parseFactoryConfig,
   readPullRequests,
-  type RawPullRequest,
-  type RawWorker,
   scrub,
+  type RawPullRequest,
+  type Run,
   type StatusInput,
 } from "../../../../factory/workflows/lib/factory-status";
-import {
-  countOmittedWorkers,
-  parseWorkerPage,
-  readWorkerList,
-  uniqueWorkerRows,
-} from "../../../../factory/workflows/lib/worker-health";
 import { decodeFactoryStatus, type FactoryStatus } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -58,65 +57,48 @@ const pullRequest = (number: number, extra: Partial<RawPullRequest> = {}): RawPu
   ...extra,
 });
 
-const agent = (extra: Record<string, unknown> = {}) => ({
-  orcaSessionId: "11111111-2222-4333-8444-555555555555",
-  paneKey: "pane-internal-1:aaaaaaaa-2222-4333-8444-555555555555",
-  worktreeId: "99999999-2222-4333-8444-555555555555::/Users/someone/orca/workspaces/almanac/wren",
-  hostId: "host-internal",
-  kind: "chat",
-  agent: "claude",
-  state: "working",
-  workspace: "wren",
-  repo: "almanac",
+const FOREMAN_ID = "thread-foreman-1";
+const WREN = "/Users/someone/.infinitearch-factory/worktrees/almanac/wren";
+const appProject: AppProject = { id: "project-internal-1", root: "/Users/someone/Code/almanac" };
+
+/** One thread of this app, as `thread list --detail` reports it. */
+const thread = (extra: Partial<AppThread> = {}): AppThread => ({
+  id: FOREMAN_ID,
+  projectId: appProject.id,
+  parentId: null,
+  relationship: null,
   title: "Synthetic foreman",
-  lastAssistantMessage: "All quiet.",
+  status: "running",
+  provider: "claudeAgent",
+  model: "claude-opus-5-5",
+  waitingForInput: false,
+  blockedOnThreadWait: false,
+  settled: false,
+  createdAt: NOW - DAY,
   updatedAt: NOW - MINUTE,
+  detail: {
+    branch: "factory/wave2-wren",
+    worktreePath: WREN,
+    pendingRequests: 0,
+    lastAssistantMessage: "All quiet.",
+  },
   ...extra,
 });
 
-const WREN = "99999999-2222-4333-8444-555555555555::/Users/someone/orca/workspaces/almanac/wren";
-
-/** One row of `worker-list --full`. `seen` is when the worker last did something. */
-const worker = ({
-  seen = NOW - MINUTE,
-  liveness = { verdict: "live", observedAt: NOW },
-  attention = [],
-  stage = {},
-  workspace = WREN,
-  ...extra
-}: Record<string, unknown> & {
-  seen?: number | null;
-  liveness?: Record<string, unknown>;
-  attention?: ReadonlyArray<string>;
-  stage?: Record<string, unknown>;
-  workspace?: string;
-} = {}): RawWorker => {
-  const row = {
-    dispatchId: "ctx_internal1",
-    taskId: "task_internal1",
-    runId: "run_internal1",
-    workerState: "ready",
-    agentTerminalHandle: "term_internal1",
-    resource: { worktreeId: workspace },
-    projection: {
-      outcome: "in_progress",
-      provider: { id: "claude", model: "claude-opus-5-5" },
-      workspace: { id: workspace },
-      stage,
-      liveness,
-      evidence: { lastObservedAt: seen },
-      attention: { categories: attention },
-    },
+/** A subagent of the foreman: a delegated thread, which is what a worker is. */
+const worker = (extra: Partial<AppThread> = {}): AppThread =>
+  thread({
+    id: "thread-worker-1",
+    parentId: FOREMAN_ID,
+    relationship: "subagent",
+    title: "Senior 1: wren",
     ...extra,
-  };
-  return row;
-};
+  });
 
-const worktree = (extra: Record<string, unknown> = {}) => ({
-  id: WREN,
-  displayName: "Synthetic Wren",
-  branch: "refs/heads/factory/wave2-wren",
-  isMainWorktree: false,
+const worktree = (extra: Partial<AppWorktree> = {}): AppWorktree => ({
+  path: WREN,
+  name: "wren",
+  branch: "factory/wave2-wren",
   ...extra,
 });
 
@@ -136,10 +118,10 @@ const input = {
   now: NOW,
   mac: "Synthetic Mac",
   projects: reading([project]),
-  agents: reading([agent()]),
-  workers: reading([worker()]),
+  threads: reading([thread(), worker()]),
+  appProjects: reading([appProject]),
   worktrees: reading([worktree()]),
-  runs: reading([{ id: "run_internal1", objective: "Wave 2 panels" }]),
+  runs: reading([{ runId: "run-internal-1", workflow: "bake-off", title: "Wave 2 panels" }]),
   crews: {
     source: { ok: true, at: NOW, errorCategory: null },
     from: "probe" as const,
@@ -246,13 +228,11 @@ describe("buildStatus", () => {
     installDone: true,
     installVersion: "1.2.3",
     crewsSignedIn: [],
-    orcaVersion: "2.0.0",
     errorCategories: {
       kitCommit: null,
       installDone: null,
       installVersion: null,
       crewsSignedIn: null,
-      orcaVersion: null,
     },
     ...extra,
   });
@@ -287,29 +267,35 @@ describe("buildStatus", () => {
       installDone: null,
       installVersion: null,
       crewsSignedIn: null,
-      orcaVersion: null,
       errorCategories: {
         kitCommit: "not-installed",
         installDone: "failed",
         installVersion: "failed",
         crewsSignedIn: "timeout",
-        orcaVersion: "failed",
       },
     } as const;
     const status = decoded(buildStatus({ ...input, macs: [mac] }));
     expect(status.macs).toEqual([mac]);
   });
 
-  it("drops internal ids and scrubs secrets from every text it keeps", () => {
+  it("drops project ids and folders and scrubs secrets from every text it keeps", () => {
     const secret = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_");
     const status = buildStatus({
       ...input,
-      agents: reading([agent({ title: `t ${secret}`, lastAssistantMessage: `said ${secret}` })]),
-      workers: reading([worker({ attention: [`a ${secret}`], workerState: `x ${secret}` })]),
-      worktrees: reading([
-        worktree({ displayName: `w ${secret}`, branch: `refs/heads/${secret}` }),
+      threads: reading([
+        thread({
+          title: `t ${secret}`,
+          detail: {
+            branch: secret,
+            worktreePath: `/Users/someone/${secret}`,
+            pendingRequests: 0,
+            lastAssistantMessage: `said ${secret}`,
+          },
+        }),
+        worker({ status: `x ${secret}` }),
       ]),
-      runs: reading([{ id: "run_internal1", objective: `o ${secret}` }]),
+      worktrees: reading([worktree({ name: `w ${secret}`, branch: secret })]),
+      runs: reading([{ runId: "run-internal-1", workflow: "w", title: `o ${secret}` }]),
       crews: {
         source: { ok: true, at: NOW, errorCategory: null },
         from: "probe",
@@ -321,7 +307,13 @@ describe("buildStatus", () => {
     });
     const text = JSON.stringify(decoded(status));
     expect(text).not.toContain(secret.slice(0, 12));
-    expect(text).not.toMatch(/internal|Users|someone|55555555/);
+    expect(text).not.toMatch(/project-internal|run-internal|Users|someone|worktrees/);
+  });
+
+  it("names a thread by its key and by its own id, which opens nothing without a session", () => {
+    const row = decoded(buildStatus(input)).agents[0];
+    expect(row?.threadId).toBe(FOREMAN_ID);
+    expect(row?.key).toMatch(/^[0-9a-f]{12}$/);
   });
 
   it("leaves out a pull request whose number the page could not show", () => {
@@ -349,67 +341,134 @@ describe("buildStatus", () => {
     }
   });
 
-  describe("workers", () => {
-    const rowFor = (raw: RawWorker, extra: Partial<StatusInput> = {}) =>
-      decoded(buildStatus({ ...input, ...extra, workers: reading([raw]) })).workers[0];
-    const gone = { verdict: "exited" };
-    const silent = { verdict: "unverifiable", reason: "stale_status" };
-    const unknown = { verdict: "unverifiable", reason: "missing_status" };
+  describe("agents", () => {
+    const stateOf = (extra: Partial<AppThread>) =>
+      decoded(buildStatus({ ...input, threads: reading([thread(extra)]) })).agents[0]?.state;
 
     it.each([
-      ["live and heard from a moment ago", worker(), null],
-      ["live and quiet for just under 30 minutes", worker({ seen: NOW - 30 * MINUTE + 1 }), null],
-      ["live and quiet for 30 minutes", worker({ seen: NOW - 30 * MINUTE }), "stalled"],
-      ["open with an exited process", worker({ liveness: gone }), "exited"],
+      ["a run in progress", { status: "running" }, "working"],
+      ["a run that waits to start", { status: "queued" }, "working"],
+      ["a question for the person", { status: "running", waitingForInput: true }, "blocked"],
       [
-        "needs you while its process is unverifiable",
-        worker({ liveness: unknown, attention: ["blocked"] }),
-        "unverifiable",
-      ],
-      // Orca itself stops calling a terminal live after 30 silent minutes.
-      [
-        "quiet for so long that its state is stale",
-        worker({ seen: NOW - 31 * MINUTE, liveness: silent, attention: ["stale"] }),
-        "stalled",
+        "an answer waiting in the thread",
+        { detail: { ...thread().detail!, pendingRequests: 1 } },
+        "blocked",
       ],
       [
-        "waiting on a model that went quiet 30 minutes ago",
-        worker({ stage: { modelWait: { since: NOW - 30 * MINUTE } } }),
-        "stalled",
+        "a run that waits on its own delegates",
+        { status: "waiting", blockedOnThreadWait: true },
+        "waiting",
       ],
-      ["done, its chat still open", worker({ workerState: "succeeded", seen: NOW - DAY }), null],
-      ["stopped", worker({ workerState: "stopped", seen: NOW - DAY }), null],
-      ["failed and quiet", worker({ workerState: "failed", seen: NOW - DAY }), "failed"],
-      [
-        "open, but nobody can say if it runs",
-        worker({ seen: null, liveness: unknown }),
-        "unverifiable",
-      ],
-      ["done and gone", worker({ workerState: "succeeded", seen: null, liveness: unknown }), null],
-      ["live, with no time given", worker({ seen: null }), null],
-    ])("flags one that is %s", (_, raw, flag) => {
-      expect(rowFor(raw)?.flag).toBe(flag);
+      ["a finished reply nobody put away", { status: "completed" }, "waiting"],
+      ["a finished reply put away", { status: "completed", settled: true }, "done"],
+      ["a failed run", { status: "failed" }, "done"],
+      ["a cancelled run", { status: "cancelled" }, "done"],
+    ])("reads %s as %s", (_, extra, state) => {
+      expect(stateOf(extra)).toBe(state);
     });
 
-    it("carries the model, the run and the last update that Orca reports", () => {
-      const row = rowFor(worker({ seen: NOW - 2 * MINUTE }));
+    it("links a delegated thread to the one that delegated it, by key", () => {
+      const rows = decoded(buildStatus(input)).agents;
+      const lead = rows.find((row) => row.threadId === FOREMAN_ID);
+      const child = rows.find((row) => row.threadId === "thread-worker-1");
+      expect(child?.parentKey).toBe(lead?.key);
+      expect(lead).not.toHaveProperty("parentKey");
+    });
+
+    it("takes the crew, model, project and checkout from the thread and its folder", () => {
+      expect(decoded(buildStatus(input)).agents[0]).toMatchObject({
+        kind: "chat",
+        crew: "claude",
+        model: "claude-opus-5-5",
+        project: project.key,
+        worktree: "wren",
+        title: "Synthetic foreman",
+        lastAssistantMessage: "All quiet.",
+        updatedAt: NOW - MINUTE,
+      });
+    });
+
+    it("says nothing of the checkout or last reply of a thread that was not read in full", () => {
+      const { detail: _, ...unread } = thread();
+      const row = decoded(buildStatus({ ...input, threads: reading([unread]) })).agents[0];
       expect(row).toMatchObject({
-        state: "ready",
+        project: project.key,
+        worktree: null,
+        lastAssistantMessage: null,
+      });
+    });
+  });
+
+  describe("workers", () => {
+    const rowFor = (raw: AppThread, extra: Partial<StatusInput> = {}) =>
+      decoded(buildStatus({ ...input, ...extra, threads: reading([thread(), raw]) })).workers[0];
+
+    it("takes only subagent threads as workers", () => {
+      const status = decoded(
+        buildStatus({
+          ...input,
+          threads: reading([
+            thread(),
+            worker({ id: "thread-a" }),
+            thread({ id: "thread-fork", parentId: FOREMAN_ID, relationship: "fork" }),
+          ]),
+        }),
+      );
+      expect(status.agents).toHaveLength(3);
+      expect(status.workers).toHaveLength(1);
+    });
+
+    it.each([
+      ["running and heard from a moment ago", worker(), "building", null],
+      [
+        "running and quiet for just under 30 minutes",
+        worker({ updatedAt: NOW - 30 * MINUTE + 1 }),
+        "building",
+        null,
+      ],
+      [
+        "running and quiet for 30 minutes",
+        worker({ updatedAt: NOW - 30 * MINUTE }),
+        "building",
+        "stalled",
+      ],
+      ["queued", worker({ status: "queued" }), "queued", null],
+      ["waiting on its own tool or delegates", worker({ status: "waiting" }), "building", null],
+      ["asking the person a question", worker({ waitingForInput: true }), "needs-you", null],
+      ["done", worker({ status: "completed", settled: true, updatedAt: NOW - DAY }), "done", null],
+      ["done but not put away", worker({ status: "completed" }), "done", null],
+      ["stopped", worker({ status: "cancelled", updatedAt: NOW - DAY }), "stopped", null],
+      ["interrupted", worker({ status: "interrupted" }), "stopped", null],
+      ["failed", worker({ status: "failed", updatedAt: NOW - DAY }), "failed", "failed"],
+      ["idle, never started", worker({ status: "idle" }), "unknown", null],
+    ])("is %s: %s, flagged %s", (_, raw, stage, flag) => {
+      expect(rowFor(raw)).toMatchObject({ stage, flag });
+    });
+
+    it("is live only while a run is in progress", () => {
+      expect(rowFor(worker())?.liveness).toBe("live");
+      expect(rowFor(worker({ status: "completed" }))?.liveness).toBe("unknown");
+    });
+
+    it("carries the model, crew, seat, times and last reply of the thread", () => {
+      const row = rowFor(worker({ updatedAt: NOW - 2 * MINUTE }));
+      expect(row).toMatchObject({
+        state: "running",
         stage: "building",
         crew: "claude",
         model: "claude-opus-5-5",
+        seat: "Senior 1",
+        startedAt: NOW - DAY,
         updatedAt: NOW - 2 * MINUTE,
-        runKey: buildStatus(input).runs[0]?.key,
+        lastMessage: "All quiet.",
       });
+      expect(row).not.toHaveProperty("runKey");
     });
 
     it("keeps open workers ahead of finished failures for size cuts", () => {
       const status = buildStatus({
         ...input,
-        workers: reading([
-          worker({ workerState: "failed" }),
-          worker({ dispatchId: "synthetic-open-worker" }),
-        ]),
+        threads: reading([worker({ status: "failed" }), worker({ id: "synthetic-open-worker" })]),
       });
       expect(decoded(status).workers.map(({ stage }) => stage)).toEqual(["building", "failed"]);
     });
@@ -417,11 +476,11 @@ describe("buildStatus", () => {
     it("orders done and stopped rows before failed rows for size cuts", () => {
       const status = buildStatus({
         ...input,
-        workers: reading([
-          worker({ workerState: "succeeded", dispatchId: "synthetic-done" }),
-          worker({ workerState: "stopped", dispatchId: "synthetic-stopped" }),
-          worker({ workerState: "failed", dispatchId: "synthetic-failed" }),
-          worker({ dispatchId: "synthetic-open" }),
+        threads: reading([
+          worker({ status: "completed", id: "synthetic-done" }),
+          worker({ status: "cancelled", id: "synthetic-stopped" }),
+          worker({ status: "failed", id: "synthetic-failed" }),
+          worker({ id: "synthetic-open" }),
         ]),
       });
       expect(decoded(status).workers.map(({ stage }) => stage)).toEqual([
@@ -432,63 +491,41 @@ describe("buildStatus", () => {
       ]);
     });
 
-    it("leaves out what Orca no longer knows of a worker that ended", () => {
-      const ended = worker({ workerState: "succeeded" });
-      const row = rowFor({
-        ...ended,
-        projection: {
-          ...ended.projection,
-          outcome: "succeeded",
-          provider: null,
-          liveness: gone,
-          evidence: { lastObservedAt: null },
-          attention: { categories: ["root_completion"] },
-        },
-      });
-      expect(row).toMatchObject({ stage: "done", crew: null, model: null, attention: [] });
-      expect(row).not.toHaveProperty("updatedAt");
-    });
-
-    it("names the worktree as its agent does, and its branch", () => {
-      const status = decoded(
-        buildStatus({ ...input, agents: reading([agent({ workspace: "Synthetic Wren" })]) }),
-      );
+    it("names the checkout as its agent does, and its branch", () => {
+      const status = decoded(buildStatus(input));
       expect(status.workers[0]).toMatchObject({
         project: project.key,
-        worktree: "Synthetic Wren",
+        worktree: "wren",
         branch: "factory/wave2-wren",
       });
       expect(status.workers[0]?.worktree).toBe(status.agents[0]?.worktree);
       expect(status.workers[0]?.project).toBe(status.agents[0]?.project);
     });
 
-    it("falls back to the folder once the worktree is gone or the list cannot be read", () => {
+    it("takes the branch from the checkout list when the thread has none", () => {
+      const noBranch = worker({ detail: { ...worker().detail!, branch: null } });
+      expect(rowFor(noBranch)).toMatchObject({ branch: "factory/wave2-wren" });
+      expect(rowFor(noBranch, { worktrees: reading([]) })).not.toHaveProperty("branch");
       const unread = { ok: false, errorCategory: "failed" } as const;
-      for (const worktrees of [reading([]), unread]) {
-        const row = rowFor(worker(), { worktrees });
-        expect(row).toMatchObject({ project: project.key, worktree: "wren" });
-        expect(row).not.toHaveProperty("branch");
-      }
+      expect(rowFor(noBranch, { worktrees: unread })).toMatchObject({ worktree: "wren" });
     });
 
-    it("takes the project from the folder itself in a main checkout", () => {
-      const id = "99999999-2222-4333-8444-555555555555::/Users/someone/Code/almanac";
-      const main = worktree({
-        id,
-        displayName: "main",
-        branch: "refs/heads/main",
-        isMainWorktree: true,
+    it("takes the project folder itself for a thread in the main checkout", () => {
+      const main = worker({ detail: { ...worker().detail!, worktreePath: null, branch: "main" } });
+      expect(rowFor(main)).toMatchObject({
+        project: project.key,
+        worktree: "almanac",
+        branch: "main",
       });
-      const row = rowFor(worker({ workspace: id }), { worktrees: reading([main]) });
-      expect(row).toMatchObject({ project: project.key, worktree: "main", branch: "main" });
     });
 
     it("names no one's home folder", () => {
-      const id = "99999999-2222-4333-8444-555555555555::/Users/someone";
-      const row = rowFor(worker({ workspace: id }), { worktrees: reading([]) });
+      const home = { ...appProject, root: "/Users/someone" };
+      const row = rowFor(
+        worker({ detail: { ...worker().detail!, worktreePath: null, branch: null } }),
+        { appProjects: reading([home]) },
+      );
       expect(row).toMatchObject({ project: null, worktree: null });
-      const folder = rowFor(worker({ workspace: "folder:99999999-2222-4333-8444-555555555555" }));
-      expect(folder).toMatchObject({ project: null, worktree: null });
     });
   });
 
@@ -544,18 +581,24 @@ describe("buildStatus", () => {
     const message = "\u{1F3DB} word ".repeat(100);
     const status = buildStatus({
       ...input,
-      agents: reading([
-        agent({ title: "Synthetic foreman" }),
+      threads: reading([
+        thread({ title: "Synthetic foreman" }),
         ...many(400, (index) =>
-          agent({ orcaSessionId: `s${index}`, state: "done", lastAssistantMessage: message }),
+          thread({
+            id: `s${index}`,
+            status: "completed",
+            settled: true,
+            detail: { ...thread().detail!, lastAssistantMessage: message },
+          }),
         ),
+        ...many(500, (index) => worker({ id: `d${index}` })),
       ]),
-      workers: reading(many(500, (index) => worker({ dispatchId: `d${index}` }))),
       pullRequests: new Map([[project.key, reading(many(900, (index) => pullRequest(index + 1)))]]),
     });
     expect(Buffer.byteLength(JSON.stringify(status))).toBeLessThanOrEqual(MAX_STATUS_BYTES);
     expect(decoded(status).agents[0]?.state).toBe("working");
-    expect(status.agents.length + status.omitted.agents).toBe(401);
+    // Workers are also agents: the 500 appear in both lists.
+    expect(status.agents.length + status.omitted.agents).toBe(901);
     expect(status.workers.length + status.omitted.workers).toBe(500);
     expect(status.projects[0]!.pullRequests.length + status.omitted.pullRequests).toBe(900);
   });
@@ -570,7 +613,7 @@ describe("scrub", () => {
     ['{"password":"hunter2"}', "hunter2"],
     ["https://user:hunter2@host.example/path", "hunter2"],
     ["open https://host.example/cb?code=hunter2#x", "hunter2"],
-    ["orca://pair?hunter2", "hunter2"],
+    ["app://pair?hunter2", "hunter2"],
     [["sk", "ant", "api03", "hunter2hunter2"].join("-"), "hunter2"],
     [["github", "pat", "11ABCDEFG0hunter2hunter2"].join("_"), "hunter2"],
     [["xoxb", "12345", "hunter2hunter2"].join("-"), "hunter2"],
@@ -602,104 +645,6 @@ describe("scrub", () => {
     const cut = scrub("\u{1F3DB}".repeat(300), 280);
     expect(cut.length).toBeLessThanOrEqual(280);
     expect(cut).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
-  });
-});
-
-describe("worker-health helpers", () => {
-  it("parses a worker page and keeps only its rows and paging metadata", () => {
-    expect(
-      parseWorkerPage(
-        JSON.stringify({
-          result: {
-            workers: [{ dispatchId: "synthetic-worker" }, null],
-            totalCount: 4,
-            nextCursor: "synthetic_cursor",
-            privateEnvelopeField: "not kept",
-          },
-        }),
-      ),
-    ).toEqual({
-      workers: [{ dispatchId: "synthetic-worker" }],
-      totalCount: 4,
-      nextCursor: "synthetic_cursor",
-    });
-    expect(parseWorkerPage("{")).toBeUndefined();
-    for (const cursor of ["has spaces", '"quoted"', "café", "-leading-dash"]) {
-      expect(parseWorkerPage(JSON.stringify({ result: { workers: [], nextCursor: cursor } }))).toBe(
-        undefined,
-      );
-    }
-  });
-
-  it("deduplicates overlapping pages and counts rows outside the retained set", () => {
-    const unique = uniqueWorkerRows([
-      { dispatchId: "synthetic-one" },
-      { dispatchId: "synthetic-two" },
-      { dispatchId: "synthetic-one" },
-    ]);
-    expect(unique.map(({ dispatchId }) => dispatchId)).toEqual(["synthetic-one", "synthetic-two"]);
-    expect(countOmittedWorkers(8, unique.length)).toBe(6);
-    expect(countOmittedWorkers(1, unique.length)).toBe(0);
-  });
-
-  it("stops after twenty pages when Orca keeps returning fresh cursors", async () => {
-    let calls = 0;
-    const result = await readWorkerList(async () => {
-      calls += 1;
-      if (calls > 20) return { ok: false as const, errorCategory: "failed" as const };
-      return {
-        ok: true as const,
-        stdout: JSON.stringify({
-          result: {
-            workers: [{ dispatchId: `synthetic-${calls}` }],
-            totalCount: 1_000,
-            nextCursor: `cursor_${calls}`,
-          },
-        }),
-      };
-    });
-    expect(calls).toBe(20);
-    expect(result.rows).toHaveLength(20);
-    expect(result.omitted).toBe(980);
-    expect(result.errorCategory).toBe("too-large");
-  });
-
-  it("stops at the total row cap before reaching the page cap", async () => {
-    let calls = 0;
-    const result = await readWorkerList(async () => {
-      calls += 1;
-      const workers = Array.from({ length: 100 }, (_, index) => ({
-        dispatchId: `synthetic-${calls}-${index}`,
-      }));
-      return {
-        ok: true as const,
-        stdout: JSON.stringify({
-          result: { workers, totalCount: 2_500, nextCursor: `cursor_${calls}` },
-        }),
-      };
-    });
-    expect(calls).toBe(10);
-    expect(result.rows).toHaveLength(1_000);
-    expect(result.omitted).toBe(1_500);
-    expect(result.errorCategory).toBe("too-large");
-  });
-
-  it("caps rows from a page that exceeds Orca's requested page size", async () => {
-    const result = await readWorkerList(async () => ({
-      ok: true as const,
-      stdout: JSON.stringify({
-        result: {
-          workers: Array.from({ length: 150 }, (_, index) => ({
-            dispatchId: `synthetic-${index}`,
-          })),
-          totalCount: 500,
-          nextCursor: "cursor_next",
-        },
-      }),
-    }));
-    expect(result.rows).toHaveLength(100);
-    expect(result.omitted).toBe(400);
-    expect(result.errorCategory).toBe("too-large");
   });
 });
 
@@ -746,131 +691,176 @@ describe("collectStatus", () => {
       previous: undefined,
       probeDue: true,
       run: (command) =>
-        command === "orca"
+        command === "app"
           ? Promise.reject(new Error("private-value"))
           : Promise.resolve({ ok: false, errorCategory: "timeout" }),
     });
     const { sources } = decoded(status);
     expect(Object.values(sources).map((source) => source.ok)).toEqual(Array(5).fill(false));
     expect(sources.agents.errorCategory).toBe("failed");
+    expect(sources.workers.errorCategory).toBe("failed");
+    expect(sources.runs.errorCategory).toBe("failed");
     expect(sources.crews.errorCategory).toBe("timeout");
     expect(sources.pullRequests.errorCategory).toBe("not-configured");
     expect(JSON.stringify(status)).not.toContain("private-value");
   });
 
-  it("asks Orca for the full worker record and reads worktrees beside it", async () => {
-    const answers: Record<string, unknown> = {
-      "orchestration worker-list --full --json --limit 100": {
-        workers: [worker({ seen: NOW - DAY })],
-        totalCount: 1,
-        nextCursor: null,
-      },
-      "worktree list --json": { worktrees: [worktree()] },
-    };
-    const status = await collectStatus({
-      home: temporaryHome(),
-      now: NOW,
-      previous: undefined,
-      probeDue: false,
-      run: (_, args) => {
-        const result = answers[args.join(" ")];
-        return Promise.resolve(
-          result === undefined
-            ? { ok: false, errorCategory: "failed" }
-            : { ok: true, stdout: JSON.stringify({ result }) },
-        );
-      },
+  const appAnswers = (overrides: Record<string, unknown> = {}) => {
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({
+      threadId: id,
+      projectId: "project-internal-1",
+      title: `Synthetic ${id}`,
+      status: "running",
+      providerInstanceId: "claudeAgent",
+      model: "claude-opus-5-5",
+      settled: false,
+      parentThreadId: null,
+      relationshipToParent: null,
+      createdAt: iso(NOW - DAY),
+      updatedAt: iso(NOW - MINUTE),
+      ...extra,
     });
-    expect(decoded(status).workers).toEqual([
-      expect.objectContaining({ flag: "stalled", branch: "factory/wave2-wren" }),
-    ]);
-  });
-
-  it("follows worker-list cursors so an older open worker is not missed", async () => {
-    const calls: Array<ReadonlyArray<string>> = [];
-    const recent = worker({ dispatchId: "synthetic-recent" });
-    const olderExited = worker({
-      dispatchId: "synthetic-older-exited",
-      liveness: { verdict: "exited" },
-      seen: NOW - DAY,
-    });
-    const status = await collectStatus({
-      home: temporaryHome(),
-      now: NOW,
-      previous: undefined,
-      probeDue: false,
-      run: (_, args) => {
-        const key = args.join(" ");
-        if (key.includes("worker-list")) calls.push(args);
-        const result =
-          key === "orchestration worker-list --full --json --limit 100"
-            ? { workers: [recent], totalCount: 2, nextCursor: "synthetic_cursor" }
-            : key ===
-                "orchestration worker-list --full --json --limit 100 --cursor synthetic_cursor"
-              ? { workers: [olderExited], totalCount: 2, nextCursor: null }
-              : undefined;
-        return Promise.resolve(
-          result === undefined
-            ? { ok: false, errorCategory: "failed" }
-            : { ok: true, stdout: JSON.stringify({ result }) },
-        );
-      },
-    });
-    expect(decoded(status).workers).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ stage: "building", flag: null }),
-        expect.objectContaining({ stage: "building", liveness: "exited", flag: "exited" }),
-      ]),
-    );
-    expect(status.omitted.workers).toBe(0);
-    expect(calls).toEqual([
-      ["orchestration", "worker-list", "--full", "--json", "--limit", "100"],
-      [
-        "orchestration",
-        "worker-list",
-        "--full",
-        "--json",
-        "--limit",
-        "100",
-        "--cursor",
-        "synthetic_cursor",
+    return {
+      "project list --json": [
+        {
+          id: "project-internal-1",
+          title: "Almanac",
+          workspaceRoot: "/Users/someone/Code/almanac",
+        },
       ],
-    ]);
-  });
+      "thread list --all-projects --subagents --detail 12 --json": [
+        row("thread-foreman-1", {
+          branch: "main",
+          worktreePath: null,
+          pendingRequestCount: 0,
+          lastAssistantMessage: "All quiet.",
+        }),
+        row("thread-worker-1", {
+          title: "Senior 1: wren",
+          parentThreadId: "thread-foreman-1",
+          relationshipToParent: "subagent",
+          branch: "factory/wave2-wren",
+          worktreePath: WREN,
+          pendingRequestCount: 0,
+          lastAssistantMessage: null,
+        }),
+        { not: "a thread" },
+      ],
+      "workflow list --limit 50 --json": [
+        {
+          runId: "run-internal-1",
+          workflow: "bake-off",
+          title: "Wave 2 panels",
+          status: "running",
+        },
+      ],
+      ...overrides,
+    } as Record<string, unknown>;
+  };
+  const runApp =
+    (answers: Record<string, unknown>, calls: Array<string> = []): Run =>
+    (program, args) => {
+      calls.push(`${program} ${args.join(" ")}`);
+      const answer =
+        program === "app" ? answers[args.join(" ")] : program === "git" ? answers.git : undefined;
+      return Promise.resolve(
+        answer === undefined
+          ? { ok: false, errorCategory: "failed" }
+          : { ok: true, stdout: typeof answer === "string" ? answer : JSON.stringify(answer) },
+      );
+    };
 
-  it("keeps collected workers and records omitted rows when a later page fails", async () => {
+  it("reads this app's threads, projects, workflow runs and checkouts through fixed commands", async () => {
+    const calls: Array<string> = [];
     const status = await collectStatus({
       home: temporaryHome(),
       now: NOW,
       previous: undefined,
       probeDue: false,
-      run: (_, args) => {
-        const key = args.join(" ");
-        if (key === "orchestration worker-list --full --json --limit 100") {
-          return Promise.resolve({
-            ok: true as const,
-            stdout: JSON.stringify({
-              result: {
-                workers: [worker({ dispatchId: "synthetic-first-page" })],
-                totalCount: 3,
-                nextCursor: "synthetic_cursor",
-              },
-            }),
-          });
-        }
-        if (key.endsWith("--cursor synthetic_cursor")) {
-          return Promise.resolve({ ok: false as const, errorCategory: "timeout" as const });
-        }
-        return Promise.resolve({ ok: false as const, errorCategory: "failed" as const });
-      },
+      run: runApp(
+        appAnswers({
+          git: [
+            "worktree /Users/someone/Code/almanac\nHEAD aaaa\nbranch refs/heads/main\n",
+            `worktree ${WREN}\nHEAD bbbb\nbranch refs/heads/factory/wave2-wren\n`,
+          ].join("\n"),
+        }),
+        calls,
+      ),
     });
-    expect(decoded(status).workers).toHaveLength(1);
-    expect(status.omitted.workers).toBe(2);
-    expect(status.sources.workers).toEqual({
+    const written = decoded(status);
+    expect(written.agents.map((row) => row.title)).toEqual([
+      "Synthetic thread-foreman-1",
+      "Senior 1: wren",
+    ]);
+    expect(written.agents[0]).toMatchObject({
+      project: "almanac",
+      worktree: "almanac",
+      lastAssistantMessage: "All quiet.",
+    });
+    expect(written.workers).toEqual([
+      expect.objectContaining({
+        stage: "building",
+        worktree: "wren",
+        branch: "factory/wave2-wren",
+        seat: "Senior 1",
+      }),
+    ]);
+    expect(written.runs).toEqual([
+      expect.objectContaining({ objective: "bake-off: Wave 2 panels", wave: 2 }),
+    ]);
+    expect(
+      Object.values(written.sources)
+        .slice(0, 3)
+        .map((source) => source.ok),
+    ).toEqual([true, true, true]);
+    // Only the app's own command and git are started for this app's data, each with fixed arguments.
+    expect(calls.filter((call) => call.startsWith("app ")).toSorted()).toEqual([
+      "app project list --json",
+      "app thread list --all-projects --subagents --detail 12 --json",
+      "app workflow list --limit 50 --json",
+    ]);
+    expect(calls.find((call) => call.startsWith("git "))).toBe(
+      "git -c core.fsmonitor=false --no-optional-locks -C /Users/someone/Code/almanac worktree list --porcelain",
+    );
+    expect(JSON.stringify(status)).not.toMatch(/project-internal|run-internal|Users|someone/);
+  });
+
+  it("keeps the threads when the checkouts, projects or workflow runs cannot be read", async () => {
+    const {
+      "project list --json": _,
+      "workflow list --limit 50 --json": __,
+      ...threadsOnly
+    } = appAnswers();
+    const status = await collectStatus({
+      home: temporaryHome(),
+      now: NOW,
+      previous: undefined,
+      probeDue: false,
+      run: runApp(threadsOnly),
+    });
+    const written = decoded(status);
+    expect(written.agents).toHaveLength(2);
+    expect(written.agents[0]).toMatchObject({ project: null });
+    expect(written.sources.agents.ok).toBe(true);
+    expect(written.sources.runs.ok).toBe(false);
+  });
+
+  it("marks the threads unread, not empty, when the app's answer is not a list of threads", async () => {
+    const status = await collectStatus({
+      home: temporaryHome(),
+      now: NOW,
+      previous: undefined,
+      probeDue: false,
+      run: runApp(
+        appAnswers({ "thread list --all-projects --subagents --detail 12 --json": { rows: [] } }),
+      ),
+    });
+    expect(decoded(status).sources.agents).toEqual({
       ok: false,
       at: NOW,
-      errorCategory: "timeout",
+      errorCategory: "bad-output",
     });
+    expect(decoded(status).agents).toEqual([]);
   });
 
   it("keeps the last probe between probes", async () => {
@@ -934,77 +924,5 @@ describe("collectStatus", () => {
     const written = decoded(status);
     expect(written.crews).toEqual([kept]);
     expect(written.sources.crews).toEqual({ ok: false, at: NOW, errorCategory: "failed" });
-  });
-});
-
-// The real snapshot never enters the repo, so this runs only on a Mac that has it, and a failure
-// may name a path or a count but never a value.
-const snapshotFile = NodePath.join(
-  NodeOS.homedir(),
-  "Code/.factory-fixtures/factory-snapshot.json",
-);
-
-describe("the real snapshot on this Mac", () => {
-  it.skipIf(!NodeFS.existsSync(snapshotFile))("fits the contract and leaks no id", () => {
-    const outcome = (() => {
-      try {
-        const raw = JSON.parse(NodeFS.readFileSync(snapshotFile, "utf8"));
-        const keys = Object.keys(raw.prs);
-        const status = buildStatus({
-          now: raw.capturedAt,
-          mac: "Synthetic Mac",
-          projects: reading(
-            keys.map((_, index) => ({
-              key: `p${index}`,
-              name: "P",
-              repo: `example-org/p${index}`,
-            })),
-          ),
-          agents: reading(raw.agents),
-          workers: reading(
-            // The snapshot holds the short form of these rows.
-            raw.workers.map((row: Record<string, any>) => {
-              const [id, model] = String(row.agent ?? "").split("/");
-              return {
-                ...row,
-                workerState: row.state,
-                projection: {
-                  outcome: row.outcome ?? row.state,
-                  provider: id ? { id, model } : null,
-                  workspace: { id: row.workspace },
-                  liveness: { verdict: row.liveness },
-                  attention: { categories: row.attention ?? [] },
-                },
-              };
-            }),
-          ),
-          worktrees: reading([]),
-          runs: reading(raw.runs),
-          crews: {
-            source: { ok: true, at: raw.capturedAt, errorCategory: null },
-            from: "probe",
-            rows: raw.crews,
-          },
-          pullRequests: new Map(keys.map((key, index) => [`p${index}`, reading(raw.prs[key])])),
-        });
-        const text = JSON.stringify(status);
-        const ids: ReadonlyArray<string> = [
-          ...raw.agents.flatMap((row: Record<string, string>) => [row.orcaSessionId, row.paneKey]),
-          ...raw.workers.flatMap((row: Record<string, string>) => [row.dispatchId, row.taskId]),
-        ];
-        const result = decodeFactoryStatus(text);
-        return {
-          wrongAt: Result.isFailure(result) ? result.failure : [],
-          leakedIds: ids.filter((id) => text.includes(id)).length,
-          withinLimit: Buffer.byteLength(text) <= MAX_STATUS_BYTES,
-          someOfEach: [status.agents, status.workers, status.runs, status.crews].every(
-            (rows) => rows.length > 0,
-          ),
-        };
-      } catch {
-        return "could not be read as a snapshot";
-      }
-    })();
-    expect(outcome).toEqual({ wrongAt: [], leakedIds: 0, withinLimit: true, someOfEach: true });
   });
 });

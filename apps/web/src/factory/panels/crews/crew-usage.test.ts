@@ -15,8 +15,8 @@ const inputWith = (
   now: NOW,
   mac: "Synthetic Mac",
   projects: read([]),
-  agents: read([]),
-  workers: read([]),
+  threads: read([]),
+  appProjects: read([]),
   worktrees: read([]),
   runs: read([]),
   crews: {
