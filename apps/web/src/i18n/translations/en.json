@@ -22630,7 +22630,45 @@
   "2deae43bb5852a72": "Foreman",
   "8baff2a105d62ce4": "Reviews and gates",
   "ddd088819f44be6f": "Jobs",
+  "ddbdb2449ffc1097": "GitHub tools are not installed on this Mac",
+  "3d27f72114751acd": "GitHub is not set up on this Mac",
+  "ec70fccecf352685": "GitHub settings have a mistake",
+  "a09eb9884b707483": "GitHub needs a sign-in on this Mac",
+  "fda158c14f2f2365": "GitHub did not answer in time",
+  "6248bec065e19622": "GitHub's answer was too large to read",
+  "24494f4c6e65fac4": "GitHub's answer could not be understood",
+  "ead88a79f89452e0": "GitHub could not be read",
+  "1885a2fa11bd7bae": [
+    "Differs from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "989b1ebb62561978": [
+    "Snapshot",
+    " ",
+    {
+      "t": "time",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "35f16b5452140293": "Stale",
+  "2763302f70564480": "This Mac has not published for a while. It may be asleep or its factory may be stopped. What follows is its last word.",
+  "8d478724bc667e10": "Kit commit",
+  "b848773fd942cc02": "Install",
+  "412425a73ed633b8": "Not done",
+  "fb6d84853a450f86": "Crews signed in",
+  "a87212dee280b4c9": "None",
+  "7e94725a50b11572": "Orca version",
   "97fe12ee749c43d6": "Macs",
+  "81c903ab762297fb": "The other Macs, as each last published. Read only.",
+  "c882621f2b6d252e": "Showing the last snapshots.",
+  "3cd774cf201ec183": "No other Mac has published a snapshot yet.",
   "1b7c524fccf06537": "Needs you",
   "3a16e63273d7d383": "Projects",
   "6fa5532fe70c8d54": "PRs and merges",

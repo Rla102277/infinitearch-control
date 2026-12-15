@@ -221,6 +221,8 @@ const Mac = Schema.Struct({
   installDone: Schema.Boolean,
   crewsSignedIn: Schema.Array(Text),
   orcaVersion: NullOr(Text),
+  /** Milliseconds between the Mac publishing and this Mac reading it. Only on another Mac's entry. */
+  ageMs: optionalKey(Count),
 });
 
 const FactoryStatus = Schema.Struct({
@@ -255,6 +257,10 @@ const FactoryStatus = Schema.Struct({
   bakeOffs: optionalKey(Schema.Array(BakeOff)),
   specs: optionalKey(Schema.Array(Spec)),
   macs: optionalKey(Schema.Array(Mac)),
+  /** The other Macs' last published snapshots, read-only. */
+  otherMacs: optionalKey(Schema.Array(Mac)),
+  /** When the other Macs were last read from GitHub, and whether it worked. */
+  otherMacsSource: optionalKey(SourceHealth),
 });
 export type FactoryStatus = typeof FactoryStatus.Type;
 
