@@ -335,6 +335,15 @@ const crewState = (status: unknown, detail: string): (typeof CREW_STATES)[number
   return "error";
 };
 
+const crewUsage = (row: Row) => {
+  const usage = scrub(row.usage, 180);
+  const limits = scrub(row.limits, 180);
+  return {
+    ...(usage === "" ? {} : { usage }),
+    ...(limits === "" ? {} : { limits }),
+  };
+};
+
 export const crewRow = (row: Row, checkedAt: number) => {
   const detail = scrub(row.detail, 180);
   return {
@@ -344,6 +353,7 @@ export const crewRow = (row: Row, checkedAt: number) => {
     detail,
     checkedAt,
     resetsAt: null,
+    ...crewUsage(row),
   };
 };
 
@@ -355,6 +365,7 @@ const keptCrewRow = (row: Row): ReturnType<typeof crewRow> => ({
   detail: scrub(row.detail, 180),
   checkedAt: instant(row.checkedAt),
   resetsAt: null,
+  ...crewUsage(row),
 });
 
 const localDay = (at: number) => {
