@@ -59,12 +59,6 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
 import {
-  readAppearanceModePreference,
-  readThemeHalves,
-  readThemePreference,
-  useTheme,
-} from "../../hooks/useTheme";
-import {
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
@@ -471,15 +465,6 @@ export function useSettingsRestore(onRestored?: () => void) {
   const gt = useGT();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
   const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
-  const {
-    theme,
-    setTheme,
-    followSystem,
-    setFollowSystem,
-    setThemeHalf,
-    clearThemeHalves,
-    themeHalves,
-  } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
@@ -491,9 +476,6 @@ export function useSettingsRestore(onRestored?: () => void) {
 
   const changedSettingLabels = [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
-    ...(theme !== "system" ? [gt`Theme`] : []),
-    ...(!followSystem ? [gt`Follow system`] : []),
-    ...(themeHalves !== null ? [gt`Theme mix`] : []),
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
       ? [gt`Contrast`]
       : []),
@@ -671,46 +653,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     );
     if (!confirmed) return;
 
-    // Reset only dirty theme keys so storage failures cannot block other settings; re-read after confirmation
-    // for safe rollback.
-    let previousTheme = theme;
-    try {
-      previousTheme = readThemePreference();
-    } catch {}
-    const liveHalves = readThemeHalves();
-    const needsThemeReset = previousTheme !== "system";
-    const needsMixReset = liveHalves !== null;
-    const needsFollowSystemReset = readAppearanceModePreference(previousTheme) !== "system";
-    const notifyThemeRestoreFailure = () => {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Couldn’t restore theme settings`,
-          description: gt`Try again.`,
-        }),
-      );
-    };
-    // Restore the base preference before the mix because restoring the base clears the mix.
-    const previousHalves = liveHalves;
-    const rollbackThemeState = () => {
-      if (needsThemeReset) setTheme(previousTheme);
-      if (previousHalves?.light) setThemeHalf("light", previousHalves.light);
-      if (previousHalves?.dark) setThemeHalf("dark", previousHalves.dark);
-    };
-    if (needsThemeReset && !setTheme("system")) {
-      notifyThemeRestoreFailure();
-      return;
-    }
-    if (needsMixReset && !clearThemeHalves()) {
-      rollbackThemeState();
-      notifyThemeRestoreFailure();
-      return;
-    }
-    if (needsFollowSystemReset && !setFollowSystem(true)) {
-      rollbackThemeState();
-      notifyThemeRestoreFailure();
-      return;
-    }
     updateSettings({
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
@@ -2671,7 +2613,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+              ? gt`How we handle your data, including the pseudonymous product usage data Infinite Arch Factory collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={
@@ -2686,7 +2628,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by Infinite Arch Factory.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

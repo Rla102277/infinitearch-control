@@ -38,6 +38,21 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it("names the shipped app plainly and keeps a suffix on development builds", () => {
+    const shipped = DesktopEnvironment.resolveDesktopAppBranding({
+      isDevelopment: false,
+      appVersion: "0.1.15",
+    });
+    const development = DesktopEnvironment.resolveDesktopAppBranding({
+      isDevelopment: true,
+      appVersion: "0.1.15",
+    });
+
+    assert.equal(shipped.baseName, "Infinite Arch Factory");
+    assert.equal(shipped.displayName, "Infinite Arch Factory");
+    assert.equal(development.displayName, "Infinite Arch Factory (Dev)");
+  });
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

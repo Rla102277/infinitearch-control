@@ -1,5 +1,10 @@
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
+/** Setup opens by itself only from a home route: `/`, which redirects to the Factory, or `/factory`. */
+export function isFirstRunHomePath(pathname: string) {
+  return pathname === "/" || /^\/factory\/?$/.test(pathname);
+}
+
 export type FirstRunDecision = "pending" | "app" | "wizard";
 
 export interface FirstRunGateState {

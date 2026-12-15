@@ -9,10 +9,6 @@ import "culori/css";
 import { converter, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
@@ -41,7 +37,7 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export { T3_CHAT_THEME, THEME_COLOR_ROLES };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
@@ -51,9 +47,7 @@ const EMBER_THEME_ID = "ember" as const;
 const IRIS_THEME_ID = "iris" as const;
 export const THEME_FILE_VERSION = 1 as const;
 export const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
-export const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
 export const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
-export const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
 const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
 
 const LEGACY_T3_CHAT_DARK_THEME_ID = "t3-chat-dark";
@@ -474,10 +468,6 @@ function normalizeThemeId(themeId: string): string {
     : themeId;
 }
 
-export function canonicalThemePreference(theme: string): string {
-  return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? theme : normalizeThemeId(theme);
-}
-
 function themeIdFromPreference(theme: ThemePreference): string {
   return normalizeThemeId(theme);
 }
@@ -486,6 +476,61 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
   return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? "dark" : null;
 }
 
+// Infinite Arch: cream ground, forest ink for text only, antique gold as the one accent.
+const INFINITE_ARCH_LIGHT_THEME_COLORS: Partial<ThemeColors> = {
+  canvas: "#f2ede3",
+  chrome: "#f2ede3",
+  toolbar: "#f2ede3",
+  toolbarForeground: "#15201a",
+  toolbarBorder: "#d8cfbb",
+  toolbarControl: "#f8f4ec",
+  toolbarControlForeground: "#15201a",
+  toolbarControlHover: "#eae3d4",
+  surface: "#f8f4ec",
+  surfaceRaised: "#f8f4ec",
+  surfaceOverlay: "#f8f4ec",
+  text: "#15201a",
+  textMuted: "#55605a",
+  border: "#d8cfbb",
+  input: "#bfb49a",
+  focus: "#7a5f18",
+  accent: "#7a5f18",
+  accentForeground: "#f8f4ec",
+  secondary: "#eae3d4",
+  secondaryForeground: "#15201a",
+  muted: "#eae3d4",
+  mutedForeground: "#55605a",
+  placeholder: "#55605a",
+  secondaryLabel: "#55605a",
+  iconMuted: "#55605a",
+  update: "#7a5f18",
+  updateForeground: "#7a5f18",
+  updateSurface: "#ebe2cb",
+  accentSurface: "#eae3d4",
+  accentSurfaceForeground: "#15201a",
+  messageSurface: "#e9e2d2",
+  messageForeground: "#15201a",
+  messageAction: "#7a5f18",
+  messageActionForeground: "#f8f4ec",
+  messageActionHover: "#5f4a12",
+  codeBackground: "#f8f4ec",
+  codeForeground: "#15201a",
+  sidebar: "#f2ede3",
+  sidebarForeground: "#15201a",
+  sidebarMutedForeground: "#55605a",
+  sidebarControlSurface: "#eae3d4",
+  sidebarRowHover: "#eae3d4",
+  sidebarRowActive: "#e2d9c6",
+  sidebarRowSelected: "#e2d9c6",
+  sidebarBorder: "#d8cfbb",
+  terminalBackground: "#f8f4ec",
+  terminalForeground: "#15201a",
+  terminalCursor: "#15201a",
+  terminalSelection: "#d9cfb6",
+  terminalScrollbar: "#cfc5ae",
+  terminalScrollbarHover: "#b5aa8f",
+};
+
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
   if (appearance === "dark") {
     return (standardDarkThemeColors ??= decodeThemeColors({
@@ -493,12 +538,15 @@ export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors
       canvas: "#000000",
     }));
   }
-  return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
+  return (standardLightThemeColors ??= decodeThemeColors({
+    ...T3_CODE_LIGHT_THEME_COLORS,
+    ...INFINITE_ARCH_LIGHT_THEME_COLORS,
+  }));
 }
 
 // index.css paints the light bubble a step darker than the shared palette mobile uses.
 const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
+  light: { messageSurface: "#e9e2d2" },
   dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
 };
 
@@ -1314,7 +1362,7 @@ export function getThemeModes(theme: ThemeDefinition): ReadonlyArray<ThemeAppear
   return (["light", "dark"] as const).filter((mode) => getThemeColorsForMode(theme, mode) !== null);
 }
 
-export function getThemePreferenceMode(theme: ThemePreference): ThemeAppearance | null {
+function getThemePreferenceMode(theme: ThemePreference): ThemeAppearance | null {
   if (theme === "system") return null;
   if (theme === "light" || theme === "dark") return theme;
   const legacyMode = legacyThemeMode(theme);
@@ -1560,7 +1608,7 @@ export function removeCustomTheme(themeId: string): void {
   removeCustomThemes([themeId]);
 }
 
-export function removeCustomThemes(themeIds: ReadonlyArray<string>): void {
+function removeCustomThemes(themeIds: ReadonlyArray<string>): void {
   const removedIds = new Set(themeIds);
   if (removedIds.size === 0) return;
   const library = getWritableCustomThemeLibrary();
@@ -1899,32 +1947,7 @@ export function resolveDesktopTheme(
   return getThemePreferenceMode(theme) ?? "system";
 }
 
-export function isKnownThemePreference(theme: string): boolean {
-  if (theme === "light" || theme === "dark" || theme === "system") return true;
-  return getThemeDefinition(theme) !== null;
-}
-
 export type ThemeHalves = Readonly<{ light?: string; dark?: string }>;
-
-export function parseThemeHalves(raw: string | null): ThemeHalves | null {
-  if (!raw) return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!isRecord(value)) return null;
-    const halves: { light?: string; dark?: string } = {};
-    for (const appearance of ["light", "dark"] as const) {
-      const themeId = value[appearance];
-      if (typeof themeId !== "string") continue;
-      const definition = getThemeDefinition(themeId);
-      if (definition && getThemeColorsForMode(definition, appearance) !== null) {
-        halves[appearance] = definition.id;
-      }
-    }
-    return halves.light !== undefined || halves.dark !== undefined ? halves : null;
-  } catch {
-    return null;
-  }
-}
 
 export function resolveThemeHalf(
   theme: ThemePreference,

@@ -11,16 +11,11 @@ export type EnvironmentIdentificationPillLabel = "Dev" | "Nightly";
 
 const STAGE_BACKDROP_VIEW_BOX = "0 0 8192 96";
 
+// The Factory draws no gradient artwork behind the sidebar, so Dev and Nightly builds use the pill.
 export function resolveSidebarStageBackdropVariant(
-  stageLabel: string,
-  mode: EnvironmentIdentificationMode = "artwork",
+  _stageLabel: string,
+  _mode: EnvironmentIdentificationMode = "artwork",
 ): SidebarStageBackdropVariant | null {
-  if (mode === "nightly-artwork") return "nightly";
-  if (mode === "dev-artwork") return "dev";
-  if (mode !== "artwork") return null;
-  const normalized = stageLabel.trim().toLowerCase();
-  if (normalized === "nightly") return "nightly";
-  if (normalized === "dev") return "dev";
   return null;
 }
 
