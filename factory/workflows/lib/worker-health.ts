@@ -12,6 +12,11 @@ type PageOutput<E extends string> =
   | { readonly ok: true; readonly stdout: string }
   | { readonly ok: false; readonly errorCategory: E };
 
+const WORKER_PAGE_SIZE = 100;
+const MAX_WORKER_PAGES = 20;
+const MAX_WORKER_ROWS = 1_000;
+const WORKER_CURSOR = /^[A-Za-z0-9_=.:+/]{1,512}$/;
+
 const isRow = (value: unknown): value is WorkerRow & Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
@@ -29,9 +34,8 @@ export const parseWorkerPage = (text: string): WorkerPage | undefined => {
     result.nextCursor === undefined || result.nextCursor === null
       ? null
       : typeof result.nextCursor === "string" &&
-          result.nextCursor.length > 0 &&
-          result.nextCursor.length <= 2_048 &&
-          !/[\u0000-\u001f\u007f]/.test(result.nextCursor)
+          WORKER_CURSOR.test(result.nextCursor) &&
+          !result.nextCursor.startsWith("-")
         ? result.nextCursor
         : undefined;
   if (nextCursor === undefined) return undefined;
@@ -70,50 +74,70 @@ export const readWorkerList = async <E extends string>(
 ): Promise<{
   readonly rows: ReadonlyArray<WorkerRow>;
   readonly omitted: number;
-  readonly errorCategory?: E | "bad-output" | "failed";
+  readonly errorCategory?: E | "bad-output" | "failed" | "too-large";
 }> => {
   const rows: Array<WorkerRow> = [];
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
   let totalCount: number | null = null;
-  let errorCategory: E | "bad-output" | "failed" | undefined;
-  while (true) {
-    const args = [
-      "orchestration",
-      "worker-list",
-      "--full",
-      "--json",
-      "--limit",
-      "100",
-      ...(cursor === undefined ? [] : ["--cursor", cursor]),
-    ];
-    let output: PageOutput<E>;
-    try {
-      output = await run(args);
-    } catch {
-      errorCategory = "failed";
-      break;
+  let errorCategory: E | "bad-output" | "failed" | "too-large" | undefined;
+  try {
+    let pagesRead = 0;
+    while (true) {
+      if (pagesRead >= MAX_WORKER_PAGES || rows.length >= MAX_WORKER_ROWS) {
+        errorCategory = "too-large";
+        break;
+      }
+      const args = [
+        "orchestration",
+        "worker-list",
+        "--full",
+        "--json",
+        "--limit",
+        String(WORKER_PAGE_SIZE),
+        ...(cursor === undefined ? [] : ["--cursor", cursor]),
+      ];
+      const output = await run(args);
+      if (!output.ok) {
+        errorCategory = output.errorCategory;
+        break;
+      }
+      const page = parseWorkerPage(output.stdout);
+      if (page === undefined) {
+        errorCategory = "bad-output";
+        break;
+      }
+      pagesRead += 1;
+      if (page.totalCount !== null) totalCount = Math.max(totalCount ?? 0, page.totalCount);
+      const remaining = MAX_WORKER_ROWS - rows.length;
+      const pageRows = page.workers.slice(0, Math.min(WORKER_PAGE_SIZE, remaining));
+      for (const row of pageRows) rows.push(row);
+      if (page.workers.length > pageRows.length) {
+        errorCategory = "too-large";
+        break;
+      }
+      if (page.nextCursor === null) break;
+      if (seenCursors.has(page.nextCursor)) {
+        errorCategory = "bad-output";
+        break;
+      }
+      if (pagesRead >= MAX_WORKER_PAGES || rows.length >= MAX_WORKER_ROWS) {
+        errorCategory = "too-large";
+        break;
+      }
+      seenCursors.add(page.nextCursor);
+      cursor = page.nextCursor;
     }
-    if (!output.ok) {
-      errorCategory = output.errorCategory;
-      break;
-    }
-    const page = parseWorkerPage(output.stdout);
-    if (page === undefined) {
-      errorCategory = "bad-output";
-      break;
-    }
-    rows.push(...page.workers);
-    totalCount ??= page.totalCount;
-    if (page.nextCursor === null) break;
-    if (seenCursors.has(page.nextCursor)) {
-      errorCategory = "bad-output";
-      break;
-    }
-    seenCursors.add(page.nextCursor);
-    cursor = page.nextCursor;
+  } catch {
+    errorCategory = "failed";
   }
-  const unique = uniqueWorkerRows(rows);
+  let unique: ReadonlyArray<WorkerRow>;
+  try {
+    unique = uniqueWorkerRows(rows);
+  } catch {
+    unique = rows;
+    errorCategory ??= "failed";
+  }
   return {
     rows: unique,
     omitted: countOmittedWorkers(totalCount, unique.length),

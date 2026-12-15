@@ -20,6 +20,7 @@ import {
 import {
   countOmittedWorkers,
   parseWorkerPage,
+  readWorkerList,
   uniqueWorkerRows,
 } from "../../../../factory/workflows/lib/worker-health";
 import { decodeFactoryStatus, type FactoryStatus } from "./types";
@@ -352,6 +353,24 @@ describe("buildStatus", () => {
       expect(decoded(status).workers.map(({ stage }) => stage)).toEqual(["building", "failed"]);
     });
 
+    it("orders done and stopped rows before failed rows for size cuts", () => {
+      const status = buildStatus({
+        ...input,
+        workers: reading([
+          worker({ workerState: "succeeded", dispatchId: "synthetic-done" }),
+          worker({ workerState: "stopped", dispatchId: "synthetic-stopped" }),
+          worker({ workerState: "failed", dispatchId: "synthetic-failed" }),
+          worker({ dispatchId: "synthetic-open" }),
+        ]),
+      });
+      expect(decoded(status).workers.map(({ stage }) => stage)).toEqual([
+        "building",
+        "failed",
+        "done",
+        "stopped",
+      ]);
+    });
+
     it("leaves out what Orca no longer knows of a worker that ended", () => {
       const ended = worker({ workerState: "succeeded" });
       const row = rowFor({
@@ -511,7 +530,7 @@ describe("worker-health helpers", () => {
           result: {
             workers: [{ dispatchId: "synthetic-worker" }, null],
             totalCount: 4,
-            nextCursor: "synthetic-cursor",
+            nextCursor: "synthetic_cursor",
             privateEnvelopeField: "not kept",
           },
         }),
@@ -519,12 +538,14 @@ describe("worker-health helpers", () => {
     ).toEqual({
       workers: [{ dispatchId: "synthetic-worker" }],
       totalCount: 4,
-      nextCursor: "synthetic-cursor",
+      nextCursor: "synthetic_cursor",
     });
     expect(parseWorkerPage("{")).toBeUndefined();
-    expect(
-      parseWorkerPage(JSON.stringify({ result: { workers: [], nextCursor: "\n" } })),
-    ).toBeUndefined();
+    for (const cursor of ["has spaces", '"quoted"', "café", "-leading-dash"]) {
+      expect(parseWorkerPage(JSON.stringify({ result: { workers: [], nextCursor: cursor } }))).toBe(
+        undefined,
+      );
+    }
   });
 
   it("deduplicates overlapping pages and counts rows outside the retained set", () => {
@@ -536,6 +557,66 @@ describe("worker-health helpers", () => {
     expect(unique.map(({ dispatchId }) => dispatchId)).toEqual(["synthetic-one", "synthetic-two"]);
     expect(countOmittedWorkers(8, unique.length)).toBe(6);
     expect(countOmittedWorkers(1, unique.length)).toBe(0);
+  });
+
+  it("stops after twenty pages when Orca keeps returning fresh cursors", async () => {
+    let calls = 0;
+    const result = await readWorkerList(async () => {
+      calls += 1;
+      if (calls > 20) return { ok: false as const, errorCategory: "failed" as const };
+      return {
+        ok: true as const,
+        stdout: JSON.stringify({
+          result: {
+            workers: [{ dispatchId: `synthetic-${calls}` }],
+            totalCount: 1_000,
+            nextCursor: `cursor_${calls}`,
+          },
+        }),
+      };
+    });
+    expect(calls).toBe(20);
+    expect(result.rows).toHaveLength(20);
+    expect(result.omitted).toBe(980);
+    expect(result.errorCategory).toBe("too-large");
+  });
+
+  it("stops at the total row cap before reaching the page cap", async () => {
+    let calls = 0;
+    const result = await readWorkerList(async () => {
+      calls += 1;
+      const workers = Array.from({ length: 100 }, (_, index) => ({
+        dispatchId: `synthetic-${calls}-${index}`,
+      }));
+      return {
+        ok: true as const,
+        stdout: JSON.stringify({
+          result: { workers, totalCount: 2_500, nextCursor: `cursor_${calls}` },
+        }),
+      };
+    });
+    expect(calls).toBe(10);
+    expect(result.rows).toHaveLength(1_000);
+    expect(result.omitted).toBe(1_500);
+    expect(result.errorCategory).toBe("too-large");
+  });
+
+  it("caps rows from a page that exceeds Orca's requested page size", async () => {
+    const result = await readWorkerList(async () => ({
+      ok: true as const,
+      stdout: JSON.stringify({
+        result: {
+          workers: Array.from({ length: 150 }, (_, index) => ({
+            dispatchId: `synthetic-${index}`,
+          })),
+          totalCount: 500,
+          nextCursor: "cursor_next",
+        },
+      }),
+    }));
+    expect(result.rows).toHaveLength(100);
+    expect(result.omitted).toBe(400);
+    expect(result.errorCategory).toBe("too-large");
   });
 });
 
@@ -621,9 +702,9 @@ describe("collectStatus", () => {
         if (key.includes("worker-list")) calls.push(args);
         const result =
           key === "orchestration worker-list --full --json --limit 100"
-            ? { workers: [recent], totalCount: 2, nextCursor: "synthetic-cursor" }
+            ? { workers: [recent], totalCount: 2, nextCursor: "synthetic_cursor" }
             : key ===
-                "orchestration worker-list --full --json --limit 100 --cursor synthetic-cursor"
+                "orchestration worker-list --full --json --limit 100 --cursor synthetic_cursor"
               ? { workers: [olderExited], totalCount: 2, nextCursor: null }
               : undefined;
         return Promise.resolve(
@@ -650,7 +731,7 @@ describe("collectStatus", () => {
         "--limit",
         "100",
         "--cursor",
-        "synthetic-cursor",
+        "synthetic_cursor",
       ],
     ]);
   });
@@ -670,12 +751,12 @@ describe("collectStatus", () => {
               result: {
                 workers: [worker({ dispatchId: "synthetic-first-page" })],
                 totalCount: 3,
-                nextCursor: "synthetic-cursor",
+                nextCursor: "synthetic_cursor",
               },
             }),
           });
         }
-        if (key.endsWith("--cursor synthetic-cursor")) {
+        if (key.endsWith("--cursor synthetic_cursor")) {
           return Promise.resolve({ ok: false as const, errorCategory: "timeout" as const });
         }
         return Promise.resolve({ ok: false as const, errorCategory: "failed" as const });

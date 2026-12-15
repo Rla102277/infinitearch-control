@@ -395,7 +395,10 @@ export interface StatusInput {
 }
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-const ENDED: ReadonlyArray<string> = ["done", "failed", "stopped"];
+const workerRetention = (stage: string) => {
+  if (stage === "done" || stage === "stopped") return 2;
+  return stage === "failed" ? 1 : 0;
+};
 
 const assemble = (input: StatusInput) => {
   const { now } = input;
@@ -413,7 +416,7 @@ const assemble = (input: StatusInput) => {
     );
   const workers = rowsOf(input.workers)
     .map((row) => workerRow(row, worktrees, known, now))
-    .toSorted((a, b) => Number(ENDED.includes(a.stage)) - Number(ENDED.includes(b.stage)));
+    .toSorted((a, b) => workerRetention(a.stage) - workerRetention(b.stage));
   const unread = projects.find((project) => !project.source.ok);
   return {
     schemaVersion: 1,
