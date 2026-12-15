@@ -575,6 +575,35 @@ describe("collectStatus", () => {
     ]);
     expect(second.sources.crews).toEqual({ ok: true, at: NOW, errorCategory: null });
   });
+
+  it.each([
+    ["a null health", null],
+    ["no sources", undefined],
+    ["a health of the wrong shape", { crews: { ok: "yes", at: "then", errorCategory: "odd" } }],
+    ["a health that is no object", { crews: "text" }],
+  ])("recovers from a last document with bad crew rows and %s", async (_, sources) => {
+    const kept = {
+      id: "crew-b",
+      name: "Crew B",
+      state: "live",
+      detail: "synthetic",
+      checkedAt: NOW - MINUTE,
+      resetsAt: null,
+    };
+    const home = temporaryHome();
+    const status = await collectStatus({
+      home,
+      now: NOW,
+      previous: { schemaVersion: 1, sources, crews: [null, "text", 7, [], {}, kept] },
+      probeDue: false,
+      run: () => Promise.resolve({ ok: false, errorCategory: "failed" }),
+    });
+    await writeStatusFile(home, status);
+    const file = NodePath.join(home, ".infinitearch", "factory", "status.json");
+    const written = decoded(JSON.parse(NodeFS.readFileSync(file, "utf8")));
+    expect(written.crews).toEqual([kept]);
+    expect(written.sources.crews).toEqual({ ok: false, at: NOW, errorCategory: "failed" });
+  });
 });
 
 describe("writeStatusFile", () => {

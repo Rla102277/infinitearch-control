@@ -16,20 +16,23 @@ const STALLED_AFTER_MS = 30 * 60_000;
 const MAX_PROJECTS = 12;
 const MAX_MESSAGE = 280;
 
-export type ErrorCategory =
-  | "not-installed"
-  | "not-configured"
-  | "bad-config"
-  | "needs-sign-in"
-  | "timeout"
-  | "too-large"
-  | "bad-output"
-  | "failed";
+const ERROR_CATEGORIES = [
+  "not-installed",
+  "not-configured",
+  "bad-config",
+  "needs-sign-in",
+  "timeout",
+  "too-large",
+  "bad-output",
+  "failed",
+] as const;
+export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 
 type Failed = { readonly ok: false; readonly errorCategory: ErrorCategory };
 type Reading<A> = { readonly ok: true; readonly value: A } | Failed;
 type Row = Readonly<Record<string, unknown>>;
 
+const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null;
 const failed = (errorCategory: ErrorCategory): Failed => ({ ok: false, errorCategory });
 
 // Scrubbing
@@ -564,7 +567,7 @@ const readRows = async <A = Row>(
     if (!Array.isArray(rows)) return failed("bad-output");
     return {
       ok: true,
-      value: rows.filter((row) => typeof row === "object" && row !== null) as Array<A>,
+      value: rows.filter(isRow) as Array<A>,
     };
   } catch {
     return failed("failed");
@@ -604,12 +607,24 @@ const readConfig = (home: string): Promise<Reading<FactoryConfig>> =>
 
 const factoryFolder = (home: string) => NodePath.join(home, ".infinitearch", "factory");
 
-/** The crews of the last document, for the ticks between probes. */
+const keptHealth = (value: unknown): SourceHealth | undefined => {
+  if (!isRow(value) || typeof value.ok !== "boolean") return undefined;
+  const at = instant(value.at);
+  const errorCategory = ERROR_CATEGORIES.find((known) => known === value.errorCategory) ?? null;
+  return at === 0 ? undefined : { ok: value.ok, at, errorCategory };
+};
+
+/**
+ * The crews of the last document, for the ticks between probes. It must never throw: the document
+ * would then not be replaced, and every later tick would fail on the same one.
+ */
 const lastCrews = (previous: unknown, now: number): Crews => {
-  const status = previous as Partial<Status> | null | undefined;
-  return status?.schemaVersion === 1 && Array.isArray(status.crews) && status.sources !== undefined
-    ? { source: status.sources.crews, from: "document", rows: status.crews }
-    : { source: health(failed("failed"), now), from: "document", rows: [] };
+  const status = isRow(previous) && previous.schemaVersion === 1 ? previous : {};
+  const source = keptHealth(isRow(status.sources) ? status.sources.crews : undefined);
+  const rows = (Array.isArray(status.crews) ? status.crews : []).filter(
+    (row) => isRow(row) && typeof row.id === "string" && typeof row.name === "string",
+  );
+  return { source: source ?? health(failed("failed"), now), from: "document", rows };
 };
 
 /** Reads every source. One that fails says so in the document and never rejects. */
