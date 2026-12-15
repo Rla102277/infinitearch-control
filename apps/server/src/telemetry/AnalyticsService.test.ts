@@ -383,6 +383,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  it.effect("telemetry is off when no enablement setting is provided", () =>
+    Effect.gen(function* () {
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      assert.isFalse(yield* analytics.record("test.default-off", { index: 1 }));
+    }).pipe(
+      Effect.provide(
+        AnalyticsService.layer.pipe(
+          Layer.provideMerge(
+            ServerConfig.ServerConfig.layerTest(process.cwd(), {
+              prefix: "t3-telemetry-default-off-",
+            }),
+          ),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                T3CODE_TELEMETRY_KEY: "phc_test_key",
+                T3CODE_TELEMETRY_HOST: "http://localhost",
+              }),
+            ),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Platform, "linux"),
+              Layer.succeed(HostProcess.Architecture, "x64"),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) =>
+                  Effect.succeed(
+                    HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+                  ),
+                ),
+              ),
+              ManagedPolicy.layerTest(),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   it.effect("does not send batch requests when telemetry is disabled", () =>
     Effect.gen(function* () {
       const capturedPaths: Array<string> = [];
