@@ -2,6 +2,7 @@ import { T } from "gt-react";
 
 import { cn } from "../../lib/utils";
 import { Section } from "../almanac/Section";
+import { EmptyNote } from "./EmptyNote";
 import { buildTeamChart, type TeamChild, type TeamSeat } from "./team/orgChart";
 import type { PanelProps } from "./types";
 
@@ -10,11 +11,16 @@ export function TeamPanel({ status }: PanelProps) {
   return (
     <Section id="team" label={<T>Team</T>}>
       {!chart.collected ? (
-        <p className="mt-2 text-sm text-arch-forest/75">
-          <T>Not collected yet</T>
-        </p>
+        <EmptyNote>
+          <T>No seats yet. Seats appear here once the team roster is saved.</T>
+        </EmptyNote>
       ) : (
         <>
+          {chart.seats.length === 0 && chart.extraParents.length === 0 ? (
+            <EmptyNote>
+              <T>The team roster has no seats. Seats appear here once one is added to it.</T>
+            </EmptyNote>
+          ) : null}
           <ul className="mt-1" role="list">
             {chart.seats.map((seat) => (
               <SeatRow key={seat.id} seat={seat} />
