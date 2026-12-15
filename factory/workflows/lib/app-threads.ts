@@ -336,7 +336,7 @@ export const delegatedRunRows = (threads: ReadonlyArray<AppThread>) => {
       wave: waveOf(parent.title) ?? waveOf(worker.title),
     });
   }
-  return [...rows.values()].slice(0, MAX_RUNS);
+  return [...rows.values()].slice(0, MAX_WORKERS);
 };
 
 /** A workflow run, named by its workflow and title. */

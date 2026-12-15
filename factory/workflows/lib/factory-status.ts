@@ -438,10 +438,13 @@ const assemble = (input: StatusInput) => {
     (a, b) => workerRetention(a.stage) - workerRetention(b.stage),
   );
   const workflowRuns = rowsOf(input.runs).map(runRow);
+  // Every run a worker belongs to stays, so the workers' keys always resolve; the delegated runs
+  // lead, because `fit` cuts from the end, and the byte limit is the only other cap.
+  const delegatedRuns = delegatedRunRows(threads);
   const runRows = [
-    ...workflowRuns,
-    ...delegatedRunRows(threads).filter((row) => !workflowRuns.some(({ key }) => key === row.key)),
-  ].slice(0, 50);
+    ...delegatedRuns,
+    ...workflowRuns.filter((row) => !delegatedRuns.some(({ key }) => key === row.key)),
+  ];
   const unread = projects.find((project) => !project.source.ok);
   const openPullRequests = projects.flatMap((project) =>
     project.pullRequests

@@ -220,3 +220,28 @@ it.effect(
     });
   },
 );
+
+it.effect("ends a collection that hangs after 2 minutes, and waits 30 seconds from then", () => {
+  let collections = 0;
+  return withCollector(
+    () => {
+      collections += 1;
+      return new Promise(() => {});
+    },
+    Effect.gen(function* () {
+      const status = yield* FactoryStatus.FactoryStatus;
+      const reader = yield* Effect.forkChild(status.read());
+      yield* TestClock.adjust(2 * MINUTE);
+      assert.equal(yield* Fiber.join(reader), null);
+      assert.equal(collections, 1);
+      yield* TestClock.adjust(29_000);
+      assert.equal(yield* status.read(), null);
+      assert.equal(collections, 1);
+      yield* TestClock.adjust(2_000);
+      const again = yield* Effect.forkChild(status.read());
+      yield* TestClock.adjust(2 * MINUTE);
+      assert.equal(yield* Fiber.join(again), null);
+      assert.equal(collections, 2);
+    }),
+  );
+});

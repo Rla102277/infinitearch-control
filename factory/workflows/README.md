@@ -39,8 +39,9 @@ and the Factory page says so.
 
 `infinitearch-factory` is this app's own command (`~/.local/bin/infinitearch-factory`). It signs in to
 the running server as a local MCP client, so no key is stored or passed. The collector sets
-`T3CODE_CLI_READ_ONLY=true`, which makes that session read-only (it can only read threads, projects
-and workflow runs) and lasts 5 minutes, and starts it with a short environment: the home folder,
+`T3CODE_CLI_READ_ONLY=true`, which makes that session read-only (it can not change anything, but it can
+read whatever a read-only client can: threads, projects, workflow runs and the workflow store, issues,
+pull requests, CI logs and the MCP server list) and lasts 5 minutes, and starts it with a short environment: the home folder,
 the app's base folder and that flag. A command that runs too long gets SIGTERM, so it can revoke its
 session, and SIGKILL 3 seconds later. Each collection still leaves three revoked session rows in the
 server's auth table, which the auth layer does not prune.
@@ -72,6 +73,11 @@ removed. It stays under 64 KB: the oldest rows go first, and `omitted` counts th
 
 `apps/web/src/factory/types.ts` is the contract. Change it together with
 `lib/factory-status.ts`; `apps/web/src/factory/types.test.ts` runs one against the other.
+
+## Known limits
+
+- The revoked `auth_sessions` rows that collector sessions leave are not pruned yet (follow-up).
+- The `refresh()` limit and the 15 minute probe limit are kept in memory, so a server restart resets them.
 
 ## PR gate comments
 

@@ -505,6 +505,28 @@ describe("buildStatus", () => {
       ]);
     });
 
+    it("resolves every worker's run even when 50 workflow runs are listed", () => {
+      const runs = Array.from({ length: 50 }, (_, index) => ({
+        runId: `run-internal-${index}`,
+        workflow: "bake-off",
+        title: `Wave ${index % 9} panels`,
+      }));
+      const leads = Array.from({ length: 5 }, (_, index) =>
+        thread({ id: `thread-lead-${index}`, title: `Lead ${index}` }),
+      );
+      const children = leads.map((lead, index) =>
+        worker({ id: `thread-child-${index}`, parentId: lead.id }),
+      );
+      const status = decoded(
+        buildStatus({ ...input, runs: reading(runs), threads: reading([...leads, ...children]) }),
+      );
+      expect(status.workers).toHaveLength(5);
+      for (const row of status.workers) {
+        expect(status.runs.some(({ key }) => key === row.runKey)).toBe(true);
+      }
+      expect(status.runs).toHaveLength(55);
+    });
+
     it("names no run for a worker whose parent was cut from the list", () => {
       const status = decoded(buildStatus({ ...input, threads: reading([worker()]) }));
       expect(status.workers[0]?.runKey).toBe(keyOf(FOREMAN_ID));
@@ -852,8 +874,8 @@ describe("collectStatus", () => {
       }),
     ]);
     expect(written.runs).toEqual([
-      expect.objectContaining({ objective: "bake-off: Wave 2 panels", wave: 2 }),
       expect.objectContaining({ key: written.workers[0]?.runKey }),
+      expect.objectContaining({ objective: "bake-off: Wave 2 panels", wave: 2 }),
     ]);
     expect(
       Object.values(written.sources)

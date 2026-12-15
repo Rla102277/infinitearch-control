@@ -4,8 +4,10 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 
 import {
@@ -37,6 +39,8 @@ const CACHE_MS = 20_000;
 const RETRY_MS = 30_000;
 /** `refresh` forgets the cache and the last probe at most this often, so a client cannot loop it. */
 const REFRESH_EVERY_MS = 2 * 60_000;
+/** The longest a whole collection may take, so a source that hangs can not hold the one flight. */
+const COLLECTION_TIMEOUT = Duration.minutes(2);
 
 export interface CollectInput {
   readonly now: number;
@@ -56,7 +60,7 @@ export interface ProbeInput {
 }
 export type Probe = (input: ProbeInput) => Promise<Crews>;
 
-type Failure = "crashed" | "too-large";
+type Failure = "crashed" | "too-large" | "timeout";
 
 const make = Effect.fn("FactoryStatus.make")(function* (collect: Collect, probe: Probe) {
   const scope = yield* Scope.Scope;
@@ -77,18 +81,21 @@ const make = Effect.fn("FactoryStatus.make")(function* (collect: Collect, probe:
     const failure = yield* Effect.promise((signal) =>
       collect({ now, previous, crews, cache, signal }),
     ).pipe(
+      Effect.timeoutOption(COLLECTION_TIMEOUT),
       Effect.map((next): Failure | null => {
-        const text = JSON.stringify(next);
+        if (Option.isNone(next)) return "timeout";
+        const text = JSON.stringify(next.value);
         if (Buffer.byteLength(text, "utf8") > MAX_STATUS_BYTES) return "too-large";
         document = text;
-        previous = next;
+        previous = next.value;
         collectedAt = now;
         return null;
       }),
       Effect.catchCauseIf(Cause.hasDies, () => Effect.succeed<Failure | null>("crashed")),
     );
     if (failure === null) return;
-    retryAt = now + RETRY_MS;
+    // The wait starts when the collection ends, so a slow one is not retried at once.
+    retryAt = (yield* Clock.currentTimeMillis) + RETRY_MS;
     yield* Effect.logWarning("factory.status collection failed").pipe(
       Effect.annotateLogs({ errorCategory: failure }),
     );
