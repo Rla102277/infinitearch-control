@@ -121,7 +121,7 @@ function CrewRow({
     <li
       className={cn(
         "border-b border-arch-forest/25 py-4",
-        crew.state === "error" && "border-l-2 border-red-800 pl-3 text-red-800",
+        crew.state === "error" && "border-l-2 border-error pl-3 text-error",
       )}
       data-state={crew.state}
     >
@@ -135,7 +135,7 @@ function CrewRow({
         <p
           className={cn(
             "arch-label text-sm",
-            crew.state === "error" ? "text-red-800" : "text-arch-gold",
+            crew.state === "error" ? "text-error" : "text-arch-gold",
           )}
         >
           {m(STATE_LABELS[crew.state])}
@@ -155,9 +155,7 @@ function CrewRow({
         <DataLine
           label={<T>Checked</T>}
           value={
-            <time dateTime={iso(checkedAt)}>
-              {formatRelativeTimeLabel(iso(checkedAt), now, m)}
-            </time>
+            <time dateTime={iso(checkedAt)}>{formatRelativeTimeLabel(iso(checkedAt), now, m)}</time>
           }
         />
       )}
@@ -238,8 +236,8 @@ export function CrewsPanel({ status, now }: PanelProps) {
       </div>
 
       {!source.ok ? (
-        <div className="mt-4 text-sm">
-          <p className="font-medium text-arch-gold">
+        <div role="alert" className="mt-4 border-l-2 border-error pl-3 text-sm">
+          <p className="font-medium text-error">
             <T>Capacity probe failed</T>
           </p>
           <p className="mt-1">{m(PROBE_PROBLEMS[source.errorCategory ?? "failed"])}</p>
@@ -254,8 +252,8 @@ export function CrewsPanel({ status, now }: PanelProps) {
         </div>
       ) : null}
       {stale ? (
-        <div className="mt-4 text-sm">
-          <p className="font-medium text-arch-gold">
+        <div role="status" className="mt-4 border-l-2 border-error pl-3 text-sm">
+          <p className="font-medium text-error">
             <T>Crew reading is stale</T>
           </p>
           <p className="mt-1 text-arch-forest/75">

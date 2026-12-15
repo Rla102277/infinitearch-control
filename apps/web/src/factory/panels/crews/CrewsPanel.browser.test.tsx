@@ -89,9 +89,7 @@ describe("Crews and capacity", () => {
     await expect.element(screen.getByText(/Synthetic session: 42% used/)).toBeVisible();
     await expect.element(screen.getByText(/Synthetic weekly limit: 58% left/)).toBeVisible();
     const rows = screen.getByRole("list", { name: "Crew conditions" }).getByRole("listitem");
-    await expect
-      .element(rows.nth(1).getByText(/Usage, limits:\s*Not collected yet/))
-      .toBeVisible();
+    await expect.element(rows.nth(1).getByText(/Usage, limits:\s*Not collected yet/)).toBeVisible();
     await expect.element(rows.nth(1).getByText(/Not collected yet/)).toHaveLength(1);
   });
 
@@ -122,15 +120,21 @@ describe("Crews and capacity", () => {
     await expect.element(screen.getByText("Last checked", { exact: true })).toBeVisible();
     await expect.element(screen.getByText(/Dec 15, 2026/)).toBeVisible();
     const failure = screen.getByText("Capacity probe failed", { exact: true });
-    await expect.element(failure).toHaveClass(/text-red-800/);
-    await expect.element(failure.locator("..")).toHaveAttribute("role", "alert");
-    await expect.element(failure.locator("..")).toHaveClass(/border-l-2/);
+    await expect.element(failure).toHaveClass(/text-error/);
+    await expect.element(screen.getByRole("alert")).toHaveAttribute("role", "alert");
+    await expect.element(screen.getByRole("alert")).toHaveClass(/border-l-2/);
     await expect.element(screen.getByText("No answer in time", { exact: true })).toBeVisible();
     const stale = screen.getByText("Crew reading is stale", { exact: true });
-    await expect.element(stale).toHaveClass(/text-red-800/);
-    await expect.element(stale.locator("..")).toHaveAttribute("role", "status");
-    await expect.element(stale.locator("..")).toHaveClass(/border-l-2/);
-    await expect.element(screen.getByText("No crew readings yet", { exact: true })).not.toBeInTheDocument();
+    await expect.element(stale).toHaveClass(/text-error/);
+    await expect
+      .element(screen.getByRole("status").filter({ hasText: "Crew reading is stale" }))
+      .toHaveAttribute("role", "status");
+    await expect
+      .element(screen.getByRole("status").filter({ hasText: "Crew reading is stale" }))
+      .toHaveClass(/border-l-2/);
+    await expect
+      .element(screen.getByText("No crew readings yet", { exact: true }))
+      .not.toBeInTheDocument();
 
     await screen.rerender(view(statusWith([])));
     await expect.element(screen.getByText(/Capacity probe failed/)).not.toBeInTheDocument();
