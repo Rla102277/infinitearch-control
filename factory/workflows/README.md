@@ -4,7 +4,8 @@ The Factory page reads one document that this app's own server builds when the p
 No workflow, no Labs setting and no other program of this app has to run first. The `factory.status`
 RPC runs `collectStatus` (`lib/factory-status.ts`), keeps the answer in memory for about 20 seconds,
 starts one collection at a time, and keeps the last document if a read fails, so a bad source never
-blanks the page.
+blanks the page. After a failed collection it waits 30 seconds before trying again. Pull requests are
+read at most every 3 minutes.
 
 ## Set up
 
@@ -30,27 +31,34 @@ and the Factory page says so.
 | Source                                                                           | Gives                                                                                                  |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `infinitearch-factory project list --json`                                       | each project's folder, to name a thread's project                                                      |
-| `infinitearch-factory thread list --all-projects --subagents --detail 12 --json` | every thread; the 12 newest also give branch, worktree and last reply                                  |
-| `infinitearch-factory workflow list --limit 50 --json`                           | this app's workflow runs                                                                               |
+| `infinitearch-factory thread list --all-projects --subagents --detail=12 --json` | every thread; the 12 newest also give branch, worktree and last reply                                  |
+| `infinitearch-factory workflow list --limit=50 --json`                           | this app's workflow runs                                                                               |
 | `git worktree list --porcelain`, in each project folder                          | checkout names and branches                                                                            |
 | `gh pr list`, for each listed project                                            | pull requests                                                                                          |
 | `factory-probe`, from the agent kit                                              | crew capacity, at most every 15 minutes, one tiny paid prompt to each crew, never waited for by a read |
 
 `infinitearch-factory` is this app's own command (`~/.local/bin/infinitearch-factory`). It signs in to
-the running server as a short-lived local client, so no key is stored or passed. The collector starts
-it with a short environment: the home folder and the app's base folder only.
+the running server as a local MCP client, so no key is stored or passed. The collector sets
+`T3CODE_CLI_READ_ONLY=true`, which makes that session read-only (it can only read threads, projects
+and workflow runs) and lasts 5 minutes, and starts it with a short environment: the home folder,
+the app's base folder and that flag. A command that runs too long gets SIGTERM, so it can revoke its
+session, and SIGKILL 3 seconds later. Each collection still leaves three revoked session rows in the
+server's auth table, which the auth layer does not prune.
 
 How a thread becomes a row:
 
-- Every thread is an agent. A thread with a parent carries `parentKey`; it also carries `threadId`,
-  the app's own id for the thread. That id is a local locator and opens nothing without a session.
-  It is never published to the other Macs.
-- A subagent thread (a delegated one) is also a worker, with its state as the stage: running is
+- Every thread is an agent. A thread with a parent carries `parentKey`. Rows hold only hashed keys,
+  never the app's own thread, project or worktree ids or paths.
+- A subagent thread (a delegated one) is a worker, and belongs to the run of the thread that
+  delegated it: that thread is listed in `runs`, named by its title, with the wave its title names.
+  Its state is its stage: running is
   building, a question for the person is needs-you, completed is done, failed is failed, cancelled
   or interrupted is stopped.
 - A thread that was not read in full has no worktree and no last reply: the page shows them as not
   collected.
 
+The probe re-reads only the crews and its answers join the next collection. A "check now" can ask for
+another only every 2 minutes, and that limit is kept in memory, so a restart of the server clears it.
 The probe runs from `~/Code/infinitearch-agent-kit/bin`, a folder your own account can write to, which
 is acceptable on a Mac with one user.
 
@@ -59,8 +67,7 @@ A worker that is still open is flagged as stalled after 30 minutes without an up
 A source that fails is marked in the document with a category. Its error text is never kept.
 
 The document is built in memory and never written to disk. The Factory page reads it through the
-server RPC `factory.status`. It holds no key and no project or run id; the one id it holds is the
-thread id above. Messages, titles and probe text are shortened, and anything that looks like a key is
+server RPC `factory.status`. It holds no key and no thread, project or run id. Messages, titles and probe text are shortened, and anything that looks like a key is
 removed. It stays under 64 KB: the oldest rows go first, and `omitted` counts them.
 
 `apps/web/src/factory/types.ts` is the contract. Change it together with

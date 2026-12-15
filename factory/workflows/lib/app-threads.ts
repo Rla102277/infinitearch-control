@@ -28,8 +28,11 @@ const MAX_THREADS = 200;
 const MAX_WORKERS = 100;
 const MAX_RUNS = 50;
 
-/** The app's own ids: letters, digits and the `:` `_` `.` `%` `-` that join them. Nothing else passes. */
-const APP_ID = /^[A-Za-z0-9:_.%-]{1,200}$/;
+/**
+ * The app's own ids: letters, digits and the `:` `_` `.` `%` `-` that join them, never starting
+ * with a dash, so an id can not be read as a flag if it is ever put in a command line.
+ */
+const APP_ID = /^[A-Za-z0-9:_.%][A-Za-z0-9:_.%-]{0,199}$/;
 const ABSOLUTE_ROOT = /^\/[^\0\r\n]{1,500}$/;
 
 type Reading<A> =
@@ -156,15 +159,7 @@ export const readAppThreads = async (
   const rows = await readRows(
     run,
     "app",
-    [
-      "thread",
-      "list",
-      "--all-projects",
-      "--subagents",
-      "--detail",
-      String(DETAIL_THREADS),
-      "--json",
-    ],
+    ["thread", "list", "--all-projects", "--subagents", `--detail=${DETAIL_THREADS}`, "--json"],
     (output) => output,
   );
   if (!rows.ok) return { ...rows, omitted: 0 };
@@ -179,12 +174,7 @@ export const readAppThreads = async (
 };
 
 export const readAppRuns = (run: Run): Promise<Reading<ReadonlyArray<Row>>> =>
-  readRows(
-    run,
-    "app",
-    ["workflow", "list", "--limit", String(MAX_RUNS), "--json"],
-    (output) => output,
-  );
+  readRows(run, "app", ["workflow", "list", `--limit=${MAX_RUNS}`, "--json"], (output) => output);
 
 /** The checkouts of each project folder, one failed folder leaving the others. */
 export const readWorktrees = async (
@@ -270,7 +260,6 @@ export const agentRow = (thread: AppThread, context: RowContext) => {
   const model = scrub(thread.model, 80);
   return {
     key: keyOf(thread.id),
-    threadId: thread.id,
     kind: "chat" as const,
     crew: deriveJobCrew(thread.provider, thread.model),
     ...(model === "" ? {} : { model }),
@@ -315,6 +304,7 @@ export const workerRow = (thread: AppThread, context: RowContext, now: number) =
     ...(place.branch === undefined ? {} : { branch: place.branch }),
     crew: deriveJobCrew(thread.provider, thread.model),
     model: orNull(scrub(thread.model, 80)),
+    ...(thread.parentId === null ? {} : { runKey: keyOf(thread.parentId) }),
     ...(seat === null ? {} : { seat }),
     ...(thread.createdAt === 0 ? {} : { startedAt: thread.createdAt }),
     ...(thread.updatedAt === 0 ? {} : { updatedAt: thread.updatedAt }),
@@ -328,6 +318,25 @@ export const workerRows = (threads: ReadonlyArray<AppThread>, context: RowContex
     rows: workers.slice(0, MAX_WORKERS).map((thread) => workerRow(thread, context, now)),
     omitted: Math.max(0, workers.length - MAX_WORKERS),
   };
+};
+
+/**
+ * The run a delegated worker belongs to is the thread that delegated it, named by that thread's
+ * title. One row for each parent that has workers, so the Jobs panel can say which run and wave.
+ */
+export const delegatedRunRows = (threads: ReadonlyArray<AppThread>) => {
+  const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  const rows = new Map<string, { key: string; objective: string; wave: number | null }>();
+  for (const worker of threads.filter(isWorker)) {
+    const parent = worker.parentId === null ? undefined : byId.get(worker.parentId);
+    if (parent === undefined || rows.has(parent.id)) continue;
+    rows.set(parent.id, {
+      key: keyOf(parent.id),
+      objective: scrub(parent.title, 160),
+      wave: waveOf(parent.title) ?? waveOf(worker.title),
+    });
+  }
+  return [...rows.values()].slice(0, MAX_RUNS);
 };
 
 /** A workflow run, named by its workflow and title. */

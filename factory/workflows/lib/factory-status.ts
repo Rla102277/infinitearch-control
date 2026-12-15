@@ -1,6 +1,6 @@
 // Plain Node code with no T3 or Effect import, so the web contract test can run it against
 // `apps/web/src/factory/types.ts`, the schema of what `buildStatus` returns.
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a workflow file runs outside the repo, with Node alone.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- a workflow file runs outside the repo, with Node alone.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -19,6 +19,7 @@ import {
   readAppRuns,
   readAppThreads,
   readWorktrees,
+  delegatedRunRows,
   runRow,
   workerRows,
 } from "./app-threads.ts";
@@ -26,6 +27,10 @@ import { collectParity, readInstall, type InstallReader, type ParitySnapshot } f
 
 export const MAX_STATUS_BYTES = 64 * 1024;
 export const PROBE_EVERY_MS = 15 * 60_000;
+/** How long a program has to end after SIGTERM before it is killed. */
+const KILL_GRACE_MS = 3_000;
+/** Pull requests change slowly and cost two `gh` calls a project, so they are read this often. */
+export const PULL_REQUESTS_EVERY_MS = 3 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 const MERGED_FOR_MS = 14 * DAY_MS;
@@ -374,7 +379,7 @@ const projectRow = (
   };
 };
 
-interface Crews {
+export interface Crews {
   readonly source: SourceHealth;
   readonly from: "probe" | "document";
   readonly rows: ReadonlyArray<Row>;
@@ -432,6 +437,11 @@ const assemble = (input: StatusInput) => {
   const workers = built.rows.toSorted(
     (a, b) => workerRetention(a.stage) - workerRetention(b.stage),
   );
+  const workflowRuns = rowsOf(input.runs).map(runRow);
+  const runRows = [
+    ...workflowRuns,
+    ...delegatedRunRows(threads).filter((row) => !workflowRuns.some(({ key }) => key === row.key)),
+  ].slice(0, 50);
   const unread = projects.find((project) => !project.source.ok);
   const openPullRequests = projects.flatMap((project) =>
     project.pullRequests
@@ -479,7 +489,7 @@ const assemble = (input: StatusInput) => {
     agents,
     workers,
     seats: deriveSeats(agents, workers),
-    runs: rowsOf(input.runs).map(runRow),
+    runs: runRows,
     crews: input.crews.rows
       .slice(0, 20)
       .map((row) =>
@@ -596,15 +606,20 @@ export const runIn =
     const file = await firstExecutable(paths(home));
     if (file === undefined) return failed("not-installed");
     return new Promise((resolve) => {
-      NodeChildProcess.execFile(
+      let timedOut = false;
+      let graceTimer: NodeJS.Timeout | undefined;
+      // SIGTERM first so the app's command can revoke the session it signed in with.
+      const terminate = () => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        child.kill("SIGTERM");
+        graceTimer ??= setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+      };
+      const child = NodeChildProcess.execFile(
         file,
         args,
         {
           cwd: home,
-          timeout,
-          killSignal: "SIGKILL",
           maxBuffer: 8 * 1024 * 1024,
-          ...(signal === undefined ? {} : { signal }),
           // The server's own environment holds provider keys that none of these need.
           env: {
             HOME: home,
@@ -615,19 +630,28 @@ export const runIn =
             NO_COLOR: "1",
             GH_PROMPT_DISABLED: "1",
             GH_NO_UPDATE_NOTIFIER: "1",
-            ...(program === "app" ? { T3CODE_HOME: baseDir } : {}),
+            ...(program === "app" ? { T3CODE_HOME: baseDir, T3CODE_CLI_READ_ONLY: "true" } : {}),
           },
         },
         (error, stdout) => {
+          clearTimeout(timer);
+          clearTimeout(graceTimer);
+          signal?.removeEventListener("abort", terminate);
           if (error === null) return resolve({ ok: true, stdout });
           if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
             return resolve(failed("too-large"));
           }
-          if (error.killed === true) return resolve(failed("timeout"));
+          if (timedOut || signal?.aborted === true) return resolve(failed("timeout"));
           // `gh` exits 4 when it needs a sign-in.
           resolve(failed(program === "gh" && error.code === 4 ? "needs-sign-in" : "failed"));
         },
       );
+      const timer = setTimeout(() => {
+        timedOut = true;
+        terminate();
+      }, timeout);
+      if (signal?.aborted === true) terminate();
+      else signal?.addEventListener("abort", terminate, { once: true });
     });
   };
 
@@ -716,6 +740,36 @@ const lastCrews = (previous: unknown, now: number): Crews => {
   return { source: source ?? health(failed("failed"), now), from: "document", rows };
 };
 
+/**
+ * Asks every crew a paid question, and takes up to a minute. After a failed probe the last
+ * answers stay, each with the time it was given. Never rejects.
+ */
+export const probeCrews = async (options: {
+  readonly run: Run;
+  readonly now: number;
+  readonly previous: unknown;
+}): Promise<Crews> => {
+  const { run, now, previous } = options;
+  const last = lastCrews(previous, now);
+  const probed = await readRows(run, "probe", [], (output) => output);
+  const source = health(probed, now);
+  return probed.ok ? { source, from: "probe", rows: probed.value } : { ...last, source };
+};
+
+type PullRequestReadings = Map<string, Reading<ReadonlyArray<RawPullRequest>>>;
+
+/** What a collector keeps between its runs, to read the slow sources less often. */
+export interface CollectCache {
+  pullRequests?: {
+    readonly at: number;
+    readonly key: string;
+    readonly ttl: number;
+    readonly readings: PullRequestReadings;
+  };
+}
+
+const FAILED_PULL_REQUESTS_EVERY_MS = 30_000;
+
 /** Reads every source. One that fails says so in the document and never rejects. */
 export const collectStatus = async (options: {
   readonly home: string;
@@ -725,26 +779,37 @@ export const collectStatus = async (options: {
   readonly probeDue: boolean;
   readonly run: Run;
   readonly installReader?: InstallReader;
+  /** Crews a probe answered since, used in place of the last document's. Never probes. */
+  readonly crews?: Crews;
+  readonly cache?: CollectCache;
 }): Promise<Status> => {
-  const { home, now, previous, probeDue, run } = options;
+  const { home, now, previous, probeDue, run, cache } = options;
   const config = await readConfig(home);
   const projects = config.ok ? config.value.projects : [];
   const readCrews = async (): Promise<Crews> => {
-    const last = lastCrews(previous, now);
-    if (!probeDue) return last;
-    const probed = await readRows(run, "probe", [], (output) => output);
-    // After a failed probe the last answers stay, each with the time it was given.
-    const source = health(probed, now);
-    return probed.ok ? { source, from: "probe", rows: probed.value } : { ...last, source };
+    if (options.crews !== undefined && !probeDue) return options.crews;
+    return probeDue ? probeCrews({ run, now, previous }) : lastCrews(previous, now);
   };
   const readAllPullRequests = async () => {
-    const readings = new Map<string, Reading<ReadonlyArray<RawPullRequest>>>();
+    const key = projects.map((project) => `${project.key}=${project.repo}`).join(",");
+    const kept = cache?.pullRequests;
+    if (kept !== undefined && kept.key === key && now - kept.at < kept.ttl) return kept.readings;
+    const readings: PullRequestReadings = new Map();
     for (let from = 0; from < projects.length; from += 4) {
       await Promise.all(
         projects.slice(from, from + 4).map(async (project) => {
           readings.set(project.key, await readPullRequests(run, project, now));
         }),
       );
+    }
+    if (cache !== undefined) {
+      const allRead = [...readings.values()].every((reading) => reading.ok);
+      cache.pullRequests = {
+        at: now,
+        key,
+        ttl: allRead ? PULL_REQUESTS_EVERY_MS : FAILED_PULL_REQUESTS_EVERY_MS,
+        readings,
+      };
     }
     return readings;
   };

@@ -18,8 +18,10 @@ import {
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -258,8 +260,12 @@ export const ThreadToolSessionConnector = Context.Reference<typeof mcpToolSessio
   },
 );
 
+/** Set to `true` for a command that only reads: its session is read-only and lasts minutes. */
+const READ_ONLY_ENV = "T3CODE_CLI_READ_ONLY";
+const READ_ONLY_SESSION_TTL = Duration.minutes(5);
+
 /**
- * Signs in as a short-lived MCP client of the running server, the same way an
+ * Signs in as an MCP client of the running server, the same way an
  * outside agent does, and revokes that session when the command ends.
  */
 export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
@@ -280,12 +286,16 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     }
     const origin = runtimeState.value.origin;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const readOnly = yield* Config.Boolean(READ_ONLY_ENV).pipe(Config.withDefault(false));
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
         label: flags.clientLabel ?? "t3 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        // A caller that only reads (the Factory page) asks for read-only and a short session,
+        // because its process may be killed before the revoke below runs.
+        access: readOnly ? "read-only" : "full-access",
+        ...(readOnly ? { ttl: READ_ONLY_SESSION_TTL } : {}),
         peerLink: false,
         client: { deviceType: "bot" },
       }),

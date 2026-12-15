@@ -2,8 +2,10 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-// The `factory-status` workflow writes this document (factory/workflows). A field or section that
-// is absent has not been collected yet, so a page never shows "none" for "not known".
+// The server builds this document on demand (apps/server/src/factory/FactoryStatus.ts, from
+// factory/workflows/lib). The `factory-status` workflow is an optional second writer of the same
+// shape. A field or section that is absent has not been collected yet, so a page never shows
+// "none" for "not known".
 
 const { optionalKey, NullOr, Literals } = Schema;
 const Text = Schema.String;
@@ -46,8 +48,6 @@ const CrewState = Literals([
 
 const Agent = Schema.Struct({
   key: RowKey,
-  /** The app's own thread id, a local locator with no authority: every action still needs a session. */
-  threadId: optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9:_.%-]{1,200}$/))),
   kind: Literals(["chat", "terminal", "unknown"]),
   crew: NullOr(Text),
   model: optionalKey(Text),

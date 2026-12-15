@@ -45,6 +45,8 @@ describe("parseAppThread", () => {
     ["no id", { threadId: undefined }],
     ["an id with a space", { threadId: "thread one" }],
     ["an id with a path in it", { threadId: "../thread" }],
+    ["an id that reads as a flag", { threadId: "--help" }],
+    ["an id that starts with a dash", { threadId: "-thread" }],
     ["an id that is far too long", { threadId: "t".repeat(201) }],
     ["no project", { projectId: 7 }],
   ])("drops a row with %s", (_, extra) => {
@@ -120,8 +122,7 @@ describe("readAppThreads", () => {
         "list",
         "--all-projects",
         "--subagents",
-        "--detail",
-        String(DETAIL_THREADS),
+        `--detail=${DETAIL_THREADS}`,
         "--json",
       ],
     ]);

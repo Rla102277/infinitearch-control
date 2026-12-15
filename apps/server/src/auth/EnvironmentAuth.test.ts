@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -480,6 +481,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // Renewed links still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("ends an MCP client session at the lifetime it asked for", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* serverAuth.issueMcpClientSession({
+          label: "reader",
+          access: "read-only",
+          peerLink: false,
+          client: requestMetadata,
+          ttl: Duration.minutes(5),
+        });
+        const use = serverAuth.authenticateMcpClient(makeBearerRequest(session.token)).pipe(
+          Effect.map((client) => client.access),
+          Effect.catchTags({
+            ServerAuthInvalidCredentialError: () => Effect.succeed("refused" as const),
+          }),
+        );
+        expect(yield* use).toBe("read-only");
+        yield* TestClock.adjust("6 minutes");
+        expect(yield* use).toBe("refused");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

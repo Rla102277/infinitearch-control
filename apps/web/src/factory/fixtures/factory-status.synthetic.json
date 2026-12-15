@@ -41,7 +41,6 @@
   "agents": [
     {
       "key": "0b907cd84bcf",
-      "threadId": "synthetic-thread-1",
       "kind": "chat",
       "crew": "claude",
       "model": "synthetic-model-l",

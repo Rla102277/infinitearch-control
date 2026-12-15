@@ -14,6 +14,7 @@ import type {
 import {
   buildStatus,
   collectStatus,
+  keyOf,
   MAX_STATUS_BYTES,
   parseFactoryConfig,
   readPullRequests,
@@ -310,10 +311,33 @@ describe("buildStatus", () => {
     expect(text).not.toMatch(/project-internal|run-internal|Users|someone|worktrees/);
   });
 
-  it("names a thread by its key and by its own id, which opens nothing without a session", () => {
-    const row = decoded(buildStatus(input)).agents[0];
-    expect(row?.threadId).toBe(FOREMAN_ID);
-    expect(row?.key).toMatch(/^[0-9a-f]{12}$/);
+  it("holds only hashed keys: no thread id, worktree path or home folder is in the document", () => {
+    const status = buildStatus({
+      ...input,
+      threads: reading([
+        thread(),
+        worker(),
+        worker({ id: "thread:delegated-task:command%3Amcp%3Aa" }),
+      ]),
+      worktrees: reading([worktree()]),
+    });
+    const text = JSON.stringify(decoded(status));
+    for (const raw of [
+      FOREMAN_ID,
+      "thread-worker-1",
+      "delegated-task",
+      appProject.id,
+      WREN,
+      appProject.root,
+      "/Users",
+      "someone",
+    ]) {
+      expect(text).not.toContain(raw);
+    }
+    for (const row of [...status.agents, ...status.workers]) {
+      expect(row.key).toMatch(/^[0-9a-f]{12}$/);
+    }
+    expect(status.agents[0]).not.toHaveProperty("threadId");
   });
 
   it("leaves out a pull request whose number the page could not show", () => {
@@ -369,8 +393,8 @@ describe("buildStatus", () => {
 
     it("links a delegated thread to the one that delegated it, by key", () => {
       const rows = decoded(buildStatus(input)).agents;
-      const lead = rows.find((row) => row.threadId === FOREMAN_ID);
-      const child = rows.find((row) => row.threadId === "thread-worker-1");
+      const lead = rows.find((row) => row.key === keyOf(FOREMAN_ID));
+      const child = rows.find((row) => row.key === keyOf("thread-worker-1"));
       expect(child?.parentKey).toBe(lead?.key);
       expect(lead).not.toHaveProperty("parentKey");
     });
@@ -462,7 +486,29 @@ describe("buildStatus", () => {
         updatedAt: NOW - 2 * MINUTE,
         lastMessage: "All quiet.",
       });
-      expect(row).not.toHaveProperty("runKey");
+    });
+
+    it("belongs to the run of the thread that delegated it, which the runs list names", () => {
+      const lead = thread({ title: "Wave 3 foreman" });
+      const status = decoded(buildStatus({ ...input, threads: reading([lead, worker()]) }));
+      const run = status.runs.find(({ key }) => key === keyOf(FOREMAN_ID));
+      expect(status.workers[0]?.runKey).toBe(keyOf(FOREMAN_ID));
+      expect(run).toEqual({ key: keyOf(FOREMAN_ID), objective: "Wave 3 foreman", wave: 3 });
+    });
+
+    it("takes the wave from the delegated thread when its parent names none", () => {
+      const status = decoded(
+        buildStatus({ ...input, threads: reading([thread(), worker({ title: "Wave 2 wren" })]) }),
+      );
+      expect(status.runs.filter(({ key }) => key === keyOf(FOREMAN_ID))).toEqual([
+        { key: keyOf(FOREMAN_ID), objective: "Synthetic foreman", wave: 2 },
+      ]);
+    });
+
+    it("names no run for a worker whose parent was cut from the list", () => {
+      const status = decoded(buildStatus({ ...input, threads: reading([worker()]) }));
+      expect(status.workers[0]?.runKey).toBe(keyOf(FOREMAN_ID));
+      expect(status.runs.some(({ key }) => key === keyOf(FOREMAN_ID))).toBe(false);
     });
 
     it("keeps open workers ahead of finished failures for size cuts", () => {
@@ -728,7 +774,7 @@ describe("collectStatus", () => {
           workspaceRoot: "/Users/someone/Code/almanac",
         },
       ],
-      "thread list --all-projects --subagents --detail 12 --json": [
+      "thread list --all-projects --subagents --detail=12 --json": [
         row("thread-foreman-1", {
           branch: "main",
           worktreePath: null,
@@ -746,7 +792,7 @@ describe("collectStatus", () => {
         }),
         { not: "a thread" },
       ],
-      "workflow list --limit 50 --json": [
+      "workflow list --limit=50 --json": [
         {
           runId: "run-internal-1",
           workflow: "bake-off",
@@ -807,6 +853,7 @@ describe("collectStatus", () => {
     ]);
     expect(written.runs).toEqual([
       expect.objectContaining({ objective: "bake-off: Wave 2 panels", wave: 2 }),
+      expect.objectContaining({ key: written.workers[0]?.runKey }),
     ]);
     expect(
       Object.values(written.sources)
@@ -816,8 +863,8 @@ describe("collectStatus", () => {
     // Only the app's own command and git are started for this app's data, each with fixed arguments.
     expect(calls.filter((call) => call.startsWith("app ")).toSorted()).toEqual([
       "app project list --json",
-      "app thread list --all-projects --subagents --detail 12 --json",
-      "app workflow list --limit 50 --json",
+      "app thread list --all-projects --subagents --detail=12 --json",
+      "app workflow list --limit=50 --json",
     ]);
     expect(calls.find((call) => call.startsWith("git "))).toBe(
       "git -c core.fsmonitor=false --no-optional-locks -C /Users/someone/Code/almanac worktree list --porcelain",
@@ -825,10 +872,60 @@ describe("collectStatus", () => {
     expect(JSON.stringify(status)).not.toMatch(/project-internal|run-internal|Users|someone/);
   });
 
+  it("reads pull requests once in 3 minutes, and crews only when asked", async () => {
+    const home = temporaryHome();
+    const folder = NodePath.join(home, ".infinitearch", "factory");
+    NodeFS.mkdirSync(folder, { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(folder, "projects.json"),
+      JSON.stringify({ mac: "Synthetic Mac", projects: [project] }),
+    );
+    const calls: Array<string> = [];
+    const run: Run = (program) => {
+      calls.push(program);
+      return Promise.resolve(
+        program === "gh" ? { ok: true, stdout: "[]" } : { ok: false, errorCategory: "failed" },
+      );
+    };
+    const cache = {};
+    const collect = (now: number) =>
+      collectStatus({ home, now, previous: undefined, probeDue: false, run, cache });
+    await collect(NOW);
+    const first = calls.filter((program) => program === "gh").length;
+    expect(first).toBe(2);
+    await collect(NOW + 2 * MINUTE);
+    expect(calls.filter((program) => program === "gh")).toHaveLength(first);
+    await collect(NOW + 4 * MINUTE);
+    expect(calls.filter((program) => program === "gh")).toHaveLength(2 * first);
+    expect(calls).not.toContain("probe");
+  });
+
+  it("uses the crews a probe answered without asking the crews again", async () => {
+    const crews = {
+      source: { ok: true, at: NOW - MINUTE, errorCategory: null },
+      from: "probe" as const,
+      rows: [{ id: "codex", crew: "Codex", status: "live", detail: "ok" }],
+    };
+    const calls: Array<string> = [];
+    const status = await collectStatus({
+      home: temporaryHome(),
+      now: NOW,
+      previous: undefined,
+      probeDue: false,
+      crews,
+      run: (program) => {
+        calls.push(program);
+        return Promise.resolve({ ok: false, errorCategory: "failed" });
+      },
+    });
+    expect(calls).not.toContain("probe");
+    expect(decoded(status).crews).toMatchObject([{ id: "codex", state: "live" }]);
+  });
+
   it("keeps the threads when the checkouts, projects or workflow runs cannot be read", async () => {
     const {
       "project list --json": _,
-      "workflow list --limit 50 --json": __,
+      "workflow list --limit=50 --json": __,
       ...threadsOnly
     } = appAnswers();
     const status = await collectStatus({
@@ -852,7 +949,7 @@ describe("collectStatus", () => {
       previous: undefined,
       probeDue: false,
       run: runApp(
-        appAnswers({ "thread list --all-projects --subagents --detail 12 --json": { rows: [] } }),
+        appAnswers({ "thread list --all-projects --subagents --detail=12 --json": { rows: [] } }),
       ),
     });
     expect(decoded(status).sources.agents).toEqual({
