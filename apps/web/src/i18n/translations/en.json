@@ -22207,6 +22207,7 @@
   "a599c85188be9c7f": "Sample data",
   "ca535aa699875284": "This reading is out of date",
   "b7c86647d5f79f12": "Showing the last reading",
+  "f19e9f4cf227d84c": "Every arch opens onto another path.",
   "0c6810486fdc44ef": [
     "Written ",
     {
@@ -22624,8 +22625,38 @@
   "eeb1387135b7fac1": "Timed out waiting for authenticated session after bootstrap.",
   "aee0d3fc14ca731a": "Enter a pairing token to continue.",
   "819c3ca502415a0b": "The local environment is disabled.",
+  "32c12a715cc15273": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " crews live"
+  ],
+  "6a15dd234de54f8c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " capped"
+  ],
+  "aefc9bb111dcb6e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " jobs building"
+  ],
+  "93e2b58cdbe4cc7b": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " need you"
+  ],
   "e32992b0361beef7": "Bake-offs",
   "4d9e66bf6904cc95": "Not collected yet",
+  "7c5a3071fb7d9f14": "Nothing needs you",
+  "9baba0b6fdc72364": "Working now",
   "57c55df5477ea0c4": "Crews",
   "2deae43bb5852a72": "Foreman",
   "8baff2a105d62ce4": "Reviews and gates",

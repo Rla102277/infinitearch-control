@@ -7,16 +7,13 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { isElectron } from "../env";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useClientSettings } from "../hooks/useSettings";
-import { cn } from "../lib/utils";
 import { formatDateTimeTimestamp, formatRelativeTimeLabel } from "../timestampFormat";
+import { AlmanacHero } from "./almanac/AlmanacHero";
 import { PanelGrid } from "./almanac/PanelGrid";
-import { type FactoryReading, useFactoryReading } from "./state";
+import { isFactoryReadingStale, type FactoryReading, useFactoryReading } from "./state";
 import type { FactoryStatus, SourceHealth } from "./types";
 
 const FACTORY_NAME = "Infinite Arch Factory";
-// Five missed writes: the workflow writes every two minutes.
-const STALE_AFTER_MS = 10 * 60_000;
-
 const SOURCES = [
   { id: "agents", label: msg("Chats and agents") },
   { id: "workers", label: msg("Jobs") },
@@ -84,47 +81,44 @@ export function FactoryPage() {
             <h1 className="font-arch-display text-5xl font-semibold text-balance sm:text-6xl">
               {FACTORY_NAME}
             </h1>
-            <div className="mt-5 grid gap-8 border-t-4 border-double border-arch-forest pt-5 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-12">
-              {status === null ? null : (
-                <div className="flex flex-col items-start gap-1 text-sm">
+            <p className="mt-1 arch-label text-xs text-arch-gold">
+              <T>Every arch opens onto another path.</T>
+            </p>
+            {status === null ? (
+              <div className="mt-5">
+                <div role="status">
+                  <FactoryNotice reading={reading} now={now} />
+                </div>
+                <div className="mt-3 text-base">
+                  <ReadAgain refresh={refresh} />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-5">
+                  <AlmanacHero status={status} now={now} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
                   <p className="font-medium wrap-break-word">{status.mac.label}</p>
-                  <p>
+                  <p className="text-arch-forest/75">
                     <T>
                       Written <Var>{formatRelativeTimeLabel(iso(status.capturedAt), now, m)}</Var>
                     </T>
                   </p>
-                  <p className="text-arch-forest/75">
-                    <time dateTime={iso(status.capturedAt)}>
-                      {formatDateTimeTimestamp(iso(status.capturedAt), timestampFormat)}
-                    </time>
-                  </p>
+                  <time className="text-arch-forest/75" dateTime={iso(status.capturedAt)}>
+                    {formatDateTimeTimestamp(iso(status.capturedAt), timestampFormat)}
+                  </time>
                   <ReadAgain refresh={refresh} />
                 </div>
-              )}
-              <div
-                className={cn(
-                  "flex min-w-0 flex-col",
-                  status === null ? "md:col-span-full" : "md:col-start-2",
-                )}
-              >
-                {/* Always here, so a screen reader hears each notice that arrives in it. */}
                 <div role="status">
                   <FactoryNotice reading={reading} now={now} />
                 </div>
-                {status === null ? (
-                  <div className="text-base">
-                    <ReadAgain refresh={refresh} />
-                  </div>
-                ) : (
-                  <>
-                    <PanelGrid status={status} now={now} />
-                    <div className="mt-12">
-                      <SourceLedger status={status} now={now} />
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+                <PanelGrid status={status} now={now} />
+                <div className="mt-12">
+                  <SourceLedger status={status} now={now} />
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -189,7 +183,7 @@ function FactoryNotice({
           </Notice>
         );
       }
-      if (now - capturedAt > STALE_AFTER_MS) {
+      if (isFactoryReadingStale(capturedAt, now)) {
         return (
           <Notice title={gt`This reading is out of date`} action="workflows">
             <T>
@@ -218,9 +212,9 @@ function Notice({
   readonly children: ReactNode;
 }) {
   return (
-    <section className="max-w-prose">
-      <h2 className="font-arch-display text-3xl font-semibold text-balance">{title}</h2>
-      <p className="mt-2 text-base text-pretty wrap-break-word">{children}</p>
+    <section className="mt-6 max-w-prose border-t border-arch-gold pt-3">
+      <h2 className="arch-label text-sm font-medium text-arch-gold">{title}</h2>
+      <p className="mt-1 text-base text-pretty wrap-break-word">{children}</p>
       {action === "labs" ? (
         <Link to="/settings/labs" className={ACTION}>
           <T>Open Labs</T>
