@@ -77,8 +77,8 @@ export function useFactoryReading(): {
       : statusFile({
           environmentId,
           input: {
-            cwd: home,
-            relativePath: `${home}/.infinitearch/factory/status.json`,
+            cwd: `${home}/.infinitearch/factory`,
+            relativePath: "status.json",
             allowMissing: true,
           },
         }),
