@@ -69,16 +69,17 @@ it("checklist 35: renders source health without false zeros and counts every act
   const orchard = screen.getByRole("article", { name: "Synthetic Orchard" });
 
   await expect.element(almanac.getByText("Health", { exact: true })).toBeVisible();
-  await expect.element(almanac.getByText("2025")).toBeVisible();
+  await expect.element(almanac.getByText("Dec 14, 2025", { exact: true })).toBeVisible();
   await expect.element(almanac.getByText("3", { exact: true })).toBeVisible();
   await expect.element(almanac.getByText("Building, in review and needs you")).toBeVisible();
-  await expect.element(orchard.getByRole("alert")).toHaveTextContent("Failed");
-  await expect.element(orchard.getByText("Needs a sign-in", { exact: true })).toBeVisible();
+  await expect.element(orchard.getByRole("alert")).toHaveTextContent("Failed: Needs a sign-in");
   await expect.element(orchard.getByText("Not collected yet", { exact: true })).toHaveLength(3);
 
   await screen.rerender(<ProjectsPanel status={status(true, STALE_AT)} now={NOW} />);
   const staleAlmanac = screen.getByRole("article", { name: "Synthetic Almanac" });
-  await expect.element(staleAlmanac.getByRole("status")).toHaveTextContent("Stale reading from");
+  await expect
+    .element(staleAlmanac.getByRole("status").getByText("Stale reading from", { exact: false }))
+    .toBeVisible();
   await expect
     .element(staleAlmanac.getByText("Not collected yet", { exact: true }))
     .toHaveLength(2);
