@@ -4,7 +4,7 @@ import { msg, T, useMessages, Var } from "gt-react";
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
 import type { FactoryStatus } from "../../types";
 import { openPullRequests } from "./data";
-import { NotCollected, RED, SubHead } from "./parts";
+import { NotCollected, RED, RED_BORDER, Stale, SubHead } from "./parts";
 
 const iso = (at: number) => new Date(at).toISOString();
 
@@ -13,12 +13,13 @@ const findPr = (status: FactoryStatus, project: string, number: number) =>
     .find(({ key }) => key === project)
     ?.pullRequests.find((pr) => pr.number === number);
 
-export function Queue({ status }: { readonly status: FactoryStatus }) {
+export function Queue({ status, now }: { readonly status: FactoryStatus; readonly now: number }) {
   const queue = status.mergeQueue;
   return (
     <>
       <SubHead id="prs-queue">
         <T>The Integrator's merge queue</T>
+        <Stale at={status.capturedAt} now={now} />
       </SubHead>
       {queue === undefined ? (
         <p className="mt-2 text-sm">
@@ -27,7 +28,7 @@ export function Queue({ status }: { readonly status: FactoryStatus }) {
       ) : (
         <>
           {queue.state === "stopped" ? (
-            <div className={`mt-3 border-2 border-error-foreground p-3 ${RED}`}>
+            <div className={`mt-3 border-2 ${RED_BORDER} p-3 ${RED}`} role="status">
               <p className="font-medium">
                 <T>Main is red. The queue is stopped and nothing merges until it is green.</T>
               </p>
@@ -175,6 +176,7 @@ export function Ci({ status, now }: { readonly status: FactoryStatus; readonly n
                 checked <Var>{formatRelativeTimeLabel(iso(runner.checkedAt), now, m)}</Var>
               </T>
             </span>
+            <Stale at={runner.checkedAt} now={now} />
           </>
         )}
       </p>
@@ -190,6 +192,7 @@ export function Ci({ status, now }: { readonly status: FactoryStatus; readonly n
               className="border-b border-arch-forest/25 py-2 text-sm"
             >
               <span className="font-medium tabular-nums">#{pr.number}</span> {pr.title}
+              <span className="block text-arch-forest/75">{project.name}</span>
               <dl className="mt-1 grid grid-cols-2 gap-x-3">
                 <CheckCell
                   label={<T>CI</T>}

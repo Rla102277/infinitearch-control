@@ -11,7 +11,7 @@ export function PullRequestsPanel({ status, now }: PanelProps) {
     <Section id="pull-requests" label={<T>PRs and merges</T>}>
       <OpenPrs status={status} now={now} />
       <Merges status={status} now={now} />
-      <Queue status={status} />
+      <Queue status={status} now={now} />
       <Migrations status={status} now={now} />
       <Ci status={status} now={now} />
     </Section>

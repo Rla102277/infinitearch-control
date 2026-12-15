@@ -79,4 +79,37 @@ describe("PullRequestsPanel", () => {
     expect(out).toContain("Passing");
     expect(html(without("runner"))).toContain("Not collected yet");
   });
+
+  it("checklist 24: an empty window is Not collected yet unless the source confirms it", () => {
+    const project = status.projects[0]!;
+    const make = (ok: boolean): FactoryStatus =>
+      ({
+        ...status,
+        sources: { ...status.sources, pullRequests: { ...status.sources.pullRequests, ok } },
+        projects: [
+          {
+            ...project,
+            mergesByDay: [],
+            source: { ok, at: now, errorCategory: ok ? null : "failed" },
+          },
+        ],
+      }) as FactoryStatus;
+    expect(html(make(false))).toContain("Not collected yet");
+    expect(html(make(true))).toContain("0 merged in 14 days");
+  });
+
+  it("checklist 24: the bar chart has a text table of day and count", () => {
+    const out = html(status);
+    expect(out).toContain('<table class="sr-only">');
+    expect(out).toContain('<th scope="row">2025-12-14</th><td>1</td>');
+  });
+
+  it("checklist 25: marks a reading older than ten minutes as stale and never uses theme red", () => {
+    const later = renderToStaticMarkup(
+      <PullRequestsPanel status={status} now={now + 11 * 60_000} />,
+    );
+    expect(later).toContain("Stale");
+    expect(html(status)).not.toContain("Stale");
+    expect(later).not.toContain("error-foreground");
+  });
 });

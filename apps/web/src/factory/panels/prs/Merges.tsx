@@ -2,7 +2,7 @@ import { T, useGT, Var } from "gt-react";
 
 import type { FactoryStatus } from "../../types";
 import { DAYS, mergeWindow, unreadable, waveRows } from "./data";
-import { NotCollected, RED, SubHead } from "./parts";
+import { NotCollected, RED, Stale, SubHead } from "./parts";
 
 const W = 280;
 const H = 64;
@@ -22,7 +22,7 @@ function MergeBars({
   return (
     <figure className="mt-2 max-w-md">
       <svg
-        viewBox={`0 0 ${W} ${H + 14}`}
+        viewBox={`0 0 ${W} ${H + 18}`}
         role="img"
         aria-label={gt`${name}: ${total} merges in the last 14 days`}
         className="h-auto w-full text-arch-forest"
@@ -51,13 +51,23 @@ function MergeBars({
             <title>{`${day}: ${count}`}</title>
           </rect>
         ))}
-        <text x="0" y={H + 11} fontSize="8" fill="currentColor" className="tabular-nums">
+        <text x="0" y={H + 15} fontSize="11" fill="currentColor" className="tabular-nums">
           {days[0]?.day.slice(5)}
         </text>
         <text
+          x={W / 2}
+          y={H + 15}
+          fontSize="11"
+          fill="currentColor"
+          textAnchor="middle"
+          className="tabular-nums"
+        >
+          {days[Math.floor(DAYS / 2)]?.day.slice(5)}
+        </text>
+        <text
           x={W}
-          y={H + 11}
-          fontSize="8"
+          y={H + 15}
+          fontSize="11"
           fill="currentColor"
           textAnchor="end"
           className="tabular-nums"
@@ -70,6 +80,23 @@ function MergeBars({
           <Var>{total}</Var> merged in 14 days
         </T>
       </figcaption>
+      <table className="sr-only">
+        <caption>{gt`${name}: merges per day`}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{gt`Day`}</th>
+            <th scope="col">{gt`Merges`}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map(({ day, count }) => (
+            <tr key={day}>
+              <th scope="row">{day}</th>
+              <td>{count}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </figure>
   );
 }
@@ -86,7 +113,10 @@ export function Merges({ status, now }: { readonly status: FactoryStatus; readon
         const waves = waveRows(project);
         return (
           <div key={project.key} className="mt-4">
-            <h4 className="font-arch-display text-xl font-semibold">{project.name}</h4>
+            <h4 className="font-arch-display text-xl font-semibold">
+              {project.name}
+              <Stale at={project.source.at} now={now} />
+            </h4>
             {failed && project.mergesByDay.length === 0 ? (
               <p className="mt-1 text-sm">
                 <NotCollected />
@@ -126,7 +156,13 @@ export function Merges({ status, now }: { readonly status: FactoryStatus; readon
                   {waves.map(({ wave, open, merged }) => (
                     <tr key={wave ?? "none"} className="border-b border-arch-forest/25">
                       <th scope="row" className="py-1 font-normal">
-                        {wave === null ? <T>No wave</T> : wave}
+                        {wave === null ? (
+                          <T>No wave</T>
+                        ) : (
+                          <T>
+                            Wave <Var>{wave}</Var>
+                          </T>
+                        )}
                       </th>
                       <td className="py-1 text-right">{open}</td>
                       <td className="py-1 text-right">{merged}</td>
