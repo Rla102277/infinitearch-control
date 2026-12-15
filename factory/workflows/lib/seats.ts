@@ -21,14 +21,14 @@ export interface SeatWorkerRow {
 }
 
 /** The shape of `Seat` in `apps/web/src/factory/types.ts`. Null crew or model is "not collected". */
-export interface SeatRow {
+export type SeatRow = {
   readonly id: string;
   readonly name: string;
   readonly crew: string | null;
   readonly model: string | null;
   readonly agentKey: string | null;
   readonly workerKey: string | null;
-}
+};
 
 interface SeatDef {
   readonly id: string;
