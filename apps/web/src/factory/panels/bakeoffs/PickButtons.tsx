@@ -2,7 +2,7 @@ import { T, Var } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
-import { answerNeedAction } from "../../actions";
+import { useAnswerNeedAction } from "../../actions";
 
 /** The choice buttons for one pending pick, wired to the answer action stub. */
 export function PickButtons({
@@ -12,7 +12,7 @@ export function PickButtons({
   readonly id: string;
   readonly choices: ReadonlyArray<string>;
 }) {
-  const action = answerNeedAction();
+  const action = useAnswerNeedAction();
   const [message, setMessage] = useState<"saved" | "unavailable" | "failed" | null>(null);
 
   const choose = async (answer: string) => {
