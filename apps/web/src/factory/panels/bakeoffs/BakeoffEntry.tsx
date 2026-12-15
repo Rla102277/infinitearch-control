@@ -1,7 +1,7 @@
 import { T, Var } from "gt-react";
 
-import { NotCollected, SubHead } from "./parts";
-import type { Bakeoff } from "./data";
+import { SubHead } from "./parts";
+import type { Bakeoff, Shots } from "./data";
 import { PickButtons } from "./PickButtons";
 import { SHOT_WIDTHS, SIDE_LABELS } from "./data";
 
@@ -54,8 +54,8 @@ function BakeoffPair({ pair }: { readonly pair: Bakeoff["pairs"][number] }) {
     <div className="border-b border-arch-forest/25 py-3">
       <p className="font-medium">{pair.direction}</p>
       <div className="mt-2 grid gap-4 sm:grid-cols-2">
-        <Side label="A" />
-        <Side label="B" />
+        <Side label="A" shots={pair.a} />
+        <Side label="B" shots={pair.b} />
       </div>
       {pair.pick === null ? (
         <PickButtons id={pair.direction} choices={SIDE_LABELS} />
@@ -86,7 +86,9 @@ function BakeoffOverall({ bakeoff }: { readonly bakeoff: Bakeoff }) {
 }
 
 function BakeoffKey({ bakeoff }: { readonly bakeoff: Bakeoff }) {
-  if (bakeoff.revealedKey === null) return null;
+  // The key stays sealed until every pick is in, whatever the writer sent.
+  const sealed = bakeoff.pairs.some((pair) => pair.pick === null) || bakeoff.overallPick === null;
+  if (bakeoff.revealedKey === null || sealed) return null;
   return (
     <div>
       <p className="arch-label text-arch-gold">
@@ -105,16 +107,22 @@ function BakeoffKey({ bakeoff }: { readonly bakeoff: Bakeoff }) {
   );
 }
 
-// Screenshot file names are not collected, so each slot says Not collected until they are.
-function Side({ label }: { readonly label: "A" | "B" }) {
+function Side({ label, shots }: { readonly label: "A" | "B"; readonly shots: Shots }) {
   return (
     <div>
       <p className="arch-label text-xs font-medium text-arch-gold">{label}</p>
-      {SHOT_WIDTHS.map((width) => (
-        <p key={width} className="text-sm">
-          <Var>{width}</Var> <NotCollected />
-        </p>
-      ))}
+      {SHOT_WIDTHS.map((width) => {
+        const href = shots[`w${width}`];
+        return (
+          <p key={width} className="text-sm">
+            <a href={href} target="_blank" rel="noreferrer" className={ACTION}>
+              <T>
+                Screenshot at <Var>{width}</Var>
+              </T>
+            </a>
+          </p>
+        );
+      })}
     </div>
   );
 }

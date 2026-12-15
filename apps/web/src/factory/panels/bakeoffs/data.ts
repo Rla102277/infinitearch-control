@@ -8,3 +8,6 @@ export const SHOT_WIDTHS = [1440, 768, 390] as const;
 
 /** The side labels of a pair, matching the pick values "a" and "b". */
 export const SIDE_LABELS = ["A", "B"] as const;
+
+/** The three screenshot links of one side. */
+export type Shots = Bakeoff["pairs"][number]["a"];
