@@ -20,6 +20,7 @@ import * as Semaphore from "effect/Semaphore";
 import {
   crewRow,
   MAX_STATUS_BYTES,
+  type Program,
   type Run,
   runIn,
 } from "../../../../factory/workflows/lib/factory-status.ts";
@@ -47,7 +48,7 @@ const layerPrograms = Layer.sync(FactoryPrograms, () => {
   const { username } = NodeOS.userInfo();
   return FactoryPrograms.of({
     run: Effect.fn("FactoryPrograms.run")((program, args) =>
-      Effect.promise((signal) => runIn(home, username, signal)(program, args)),
+      Effect.promise((signal) => runIn(home, username, signal)(program as Program, args)),
     ),
   });
 });

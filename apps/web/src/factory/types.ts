@@ -2,8 +2,10 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-// The `factory-status` workflow writes this document (factory/workflows). A field or section that
-// is absent has not been collected yet, so a page never shows "none" for "not known".
+// The server builds this document on demand (apps/server/src/factory/FactoryStatus.ts, from
+// factory/workflows/lib). The `factory-status` workflow is an optional second writer of the same
+// shape. A field or section that is absent has not been collected yet, so a page never shows
+// "none" for "not known".
 
 const { optionalKey, NullOr, Literals } = Schema;
 const Text = Schema.String;
@@ -12,7 +14,7 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const Instant = Count.check(Schema.isLessThanOrEqualTo(8_640_000_000_000_000));
 /** An address the page may open or show. */
 const Link = Schema.String.check(Schema.isPattern(/^https:\/\/[^\s/]/));
-/** A short hash that names a row between readings. Orca's and T3's own ids never enter the file. */
+/** A short hash that names a row between readings. */
 const RowKey = Schema.String;
 const Wave = NullOr(Count);
 
@@ -69,7 +71,7 @@ const Round = Schema.Struct({
 
 const Worker = Schema.Struct({
   key: RowKey,
-  /** Orca's own word for the state; `stage` is the board column it falls in. */
+  /** The app's own word for the thread's state; `stage` is the board column it falls in. */
   state: Text,
   stage: Literals([
     "queued",
@@ -234,14 +236,12 @@ const Mac = Schema.Struct({
   installDone: NullOr(Schema.Boolean),
   installVersion: optionalKey(NullOr(Text)),
   crewsSignedIn: NullOr(Schema.Array(Text)),
-  orcaVersion: NullOr(Text),
   errorCategories: optionalKey(
     Schema.Struct({
       kitCommit: NullOr(ErrorCategory),
       installDone: NullOr(ErrorCategory),
       installVersion: NullOr(ErrorCategory),
       crewsSignedIn: NullOr(ErrorCategory),
-      orcaVersion: NullOr(ErrorCategory),
     }),
   ),
 });
@@ -255,7 +255,6 @@ const OtherMac = Schema.Struct({
   kitCommit: NullOr(Text),
   installDone: NullOr(Schema.Boolean),
   crewsSignedIn: NullOr(Schema.Array(Text)),
-  orcaVersion: NullOr(Text),
 });
 
 const FactoryStatus = Schema.Struct({

@@ -5,7 +5,6 @@ import {
   compareParity,
   parseInstallVersion,
   parseKitCommit,
-  parseOrcaVersion,
   readInstall,
   type InstallReader,
   type ParitySnapshot,
@@ -30,13 +29,11 @@ const local = (extra: Partial<ParitySnapshot> = {}): ParitySnapshot => ({
   installDone: true,
   installVersion: "1.2.3",
   crewsSignedIn: ["synthetic-claude", "synthetic-grok"],
-  orcaVersion: "2.0.0",
   errorCategories: {
     kitCommit: null,
     installDone: null,
     installVersion: null,
     crewsSignedIn: null,
-    orcaVersion: null,
   },
   ...extra,
 });
@@ -47,11 +44,7 @@ describe("parity parsers", () => {
     expect(parseKitCommit("not a revision")).toBeNull();
   });
 
-  it("keeps only a strict version from Orca output or the app plist", () => {
-    expect(parseOrcaVersion("orca 2.4.1\n")).toBe("2.4.1");
-    expect(parseOrcaVersion("2.4.1\n")).toBe("2.4.1");
-    expect(parseOrcaVersion("factory-studio.local 2.4.1")).toBeNull();
-    expect(parseOrcaVersion("Orca CLI version 2.4.1 built on factory.local")).toBeNull();
+  it("keeps only a strict version from the app plist", () => {
     expect(parseInstallVersion("<key>CFBundleShortVersionString</key><string>1.8.0</string>")).toBe(
       "1.8.0",
     );
@@ -76,7 +69,6 @@ describe("collectParity", () => {
       now: 1_800_000_000_000,
       home: "/synthetic/home",
       runGit: async () => ({ ok: false, errorCategory: "failed" }),
-      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
       installReader: installed,
       crews: {
         ok: true,
@@ -107,7 +99,6 @@ describe("collectParity", () => {
         gitArgs = args;
         return { ok: false, errorCategory: "not-installed" };
       },
-      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
       installReader: installed,
       crews: {
         ok: true,
@@ -121,9 +112,7 @@ describe("collectParity", () => {
     });
 
     expect(snapshot.kitCommit).toBeNull();
-    expect(snapshot.orcaVersion).toBeNull();
     expect(snapshot.errorCategories.kitCommit).toBe("not-installed");
-    expect(snapshot.errorCategories.orcaVersion).toBe("failed");
     expect(snapshot.crewsSignedIn).toEqual(["Synthetic Live", "Synthetic Capped"]);
     expect(gitArgs).toEqual([
       "-c",
@@ -144,7 +133,6 @@ describe("collectParity", () => {
       now: 1_800_000_000_000,
       home: "/synthetic/home",
       runGit: async () => ({ ok: false, errorCategory: "failed" }),
-      runOrca: async () => ({ ok: false, errorCategory: "failed" }),
       installReader: async () => {
         installReads += 1;
         return installed();
@@ -197,23 +185,8 @@ describe("collectStatus", () => {
       previous: null,
       probeDue: false,
       installReader: installed,
-      run: async (program, args) => {
+      run: async (program) => {
         if (program === "git") return { ok: false, errorCategory: "not-installed" };
-        if (program === "orca" && args[0] === "--version") {
-          return { ok: true, stdout: "orca 2.4.1" };
-        }
-        if (program === "orca" && args[0] === "agent") {
-          return { ok: true, stdout: '{"result":{"agents":[]}}' };
-        }
-        if (program === "orca" && args[0] === "orchestration" && args[1] === "worker-list") {
-          return { ok: true, stdout: '{"result":{"workers":[]}}' };
-        }
-        if (program === "orca" && args[0] === "worktree") {
-          return { ok: true, stdout: '{"result":{"worktrees":[]}}' };
-        }
-        if (program === "orca" && args[0] === "orchestration") {
-          return { ok: true, stdout: '{"result":{"runs":[]}}' };
-        }
         return { ok: false, errorCategory: "not-installed" };
       },
     });
@@ -224,12 +197,10 @@ describe("collectStatus", () => {
       kitCommit: null,
       installDone: true,
       installVersion: "1.2.3",
-      orcaVersion: "2.4.1",
       errorCategories: {
         kitCommit: "not-installed",
         installDone: null,
         installVersion: null,
-        orcaVersion: null,
       },
     });
   });
@@ -244,14 +215,12 @@ describe("compareParity", () => {
         installDone: false,
         installVersion: null,
         crewsSignedIn: ["synthetic-claude"],
-        orcaVersion: "2.1.0",
       }),
       local({
         label: "Synthetic Studio",
         kitCommit: null,
         installDone: null,
         crewsSignedIn: null,
-        orcaVersion: null,
       }),
     ]);
 
@@ -269,13 +238,6 @@ describe("compareParity", () => {
         crew: "synthetic-grok",
         signedIn: ["Synthetic Local"],
         notSignedIn: ["Synthetic Air"],
-      },
-      {
-        kind: "orca-version",
-        values: [
-          { mac: "Synthetic Local", value: "2.0.0" },
-          { mac: "Synthetic Air", value: "2.1.0" },
-        ],
       },
     ]);
   });

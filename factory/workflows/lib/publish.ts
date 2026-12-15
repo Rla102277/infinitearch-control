@@ -127,7 +127,6 @@ export const sanitizeSnapshot = (input: unknown) => {
         .slice(0, MAX_CREWS)
         .map(text)
         .filter((id) => id !== ""),
-      orcaVersion: textOrNull(input.mac.orcaVersion),
     },
     capturedAt,
     sources: Object.fromEntries(SOURCES.map((name) => [name, health(sources[name])])),
@@ -246,7 +245,6 @@ export const toSnapshot = (doc: unknown, label: string): Snapshot | undefined =>
       snapshotAt: doc.capturedAt,
       kitCommit: own.kitCommit,
       installDone: own.installDone,
-      orcaVersion: own.orcaVersion,
       crewsSignedIn: crews.filter((crew) => crew.state === "live").map((crew) => crew.id),
     },
     capturedAt: doc.capturedAt,

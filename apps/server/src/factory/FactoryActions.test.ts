@@ -17,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   buildStatus,
   MAX_STATUS_BYTES,
+  type Program,
   runIn,
 } from "../../../../factory/workflows/lib/factory-status.ts";
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
@@ -31,8 +32,8 @@ const built = buildStatus({
     { key: "synthetic-almanac", name: "Almanac", repo: "example-org/synthetic-almanac" },
     { key: "synthetic-orchard", name: "Orchard", repo: "example-org/synthetic-orchard" },
   ]),
-  agents: ok([]),
-  workers: ok([]),
+  threads: ok([]),
+  appProjects: ok([]),
   worktrees: ok([]),
   runs: ok([]),
   crews: { source: { ok: true, at: 1, errorCategory: null }, from: "probe", rows: [] },
@@ -330,7 +331,7 @@ it.live("starts programs without a shell and keeps what they print on failure to
           const error = yield* Effect.flip(actions.checkNow());
           assert.equal(JSON.stringify(error), '{"_tag":"FactoryActionError","reason":"failed"}');
         }),
-      (name, args) => Effect.promise(() => run(name, args)),
+      (name, args) => Effect.promise(() => run(name as Program, args)),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
