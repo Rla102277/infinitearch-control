@@ -8416,7 +8416,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8425,7 +8429,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13632,7 +13640,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15284,7 +15302,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15317,10 +15342,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16009,7 +16048,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -22454,28 +22502,38 @@
   "5cabe242d6b7daf1": "Answer could not be understood",
   "310586b81f8214e9": "Could not be read",
   "56a64d1bf7b5c39d": "Reading the factory",
-  "56246c9f68ebd4d8": "No access to this Mac's files",
   "07b230fd33f6fa0e": "Nothing written yet",
   "da58558f1ed6d96c": "The reading could not be opened",
   "6e26c16690d83681": "This reading does not fit the app",
   "a599c85188be9c7f": "Sample data",
   "ca535aa699875284": "This reading is out of date",
   "b7c86647d5f79f12": "Showing the last reading",
-  "0c6810486fdc44ef": ["Written ", { "i": 1, "v": "v" }],
+  "0c6810486fdc44ef": [
+    "Written ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "b4dc6aceef5bb190": "Read again",
   "770cfe9185ecc3a7": "Waiting for this Mac to answer.",
-  "9655755fbe2fb460": "This device can connect, but it may not read files on the Mac. Pair it again with file access to see the factory.",
-  "5a2d554cabbfea89": "The factory-status workflow writes a reading every two minutes. Install it on this Mac, then turn on Workflows in Labs.",
+  "61a6c4fcc0d6791f": "The Factory status workflow is not running yet. Turn on Labs > Workflows.",
   "ce7fe0a54034b4a9": "Check that this Mac is awake and connected. This page tries again every minute while it is in view.",
   "bb8db9c961c74adf": [
     "The workflow and the app may come from different versions. Update both. The first mismatch is at ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     "."
   ],
   "39c1ab170036bcb5": "This reading is made up for testing. Nothing in it is real.",
   "894a2f320dc19265": [
     "It was written ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", and a new one is due every two minutes. The factory-status workflow has likely stopped."
   ],
   "51456ac01eadfe0b": "This Mac did not answer just now. This page tries again every minute.",

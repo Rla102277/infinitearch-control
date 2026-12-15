@@ -9209,7 +9209,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ],
         "many": [
@@ -9218,7 +9222,11 @@
           [
             "term",
             "select",
-            { "cr": "запросов на изменение", "mr": "мерж-реквестов", "other": "пул-реквестов" }
+            {
+              "cr": "запросов на изменение",
+              "mr": "мерж-реквестов",
+              "other": "пул-реквестов"
+            }
           ]
         ],
         "one": [
@@ -9227,7 +9235,11 @@
           [
             "term",
             "select",
-            { "cr": "запрос на изменение", "mr": "мерж-реквест", "other": "пул-реквест" }
+            {
+              "cr": "запрос на изменение",
+              "mr": "мерж-реквест",
+              "other": "пул-реквест"
+            }
           ]
         ],
         "other": [
@@ -9236,7 +9248,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ]
       }
@@ -14649,7 +14665,17 @@
   "ec4bf0bce12d6b9c": "Привязка...",
   "3e42814d5a07cf27": "Привязать",
   "2fa87a620c5db1e0": "Привязать пул-реквест",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " хочет слить в ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " хочет слить в ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Не удалось сохранить доступ для мейнтейнеров",
   "0132728080519974": [
     [
@@ -16423,7 +16449,14 @@
   "90084d8fffa782d8": "Привязан вами",
   "d7ed527e069220cf": "Создан из этого треда",
   "8f6d43742110dd63": "Привязан агентом",
-  "a3d03da7c8b9912e": ["привязан", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "привязан",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Найден в стеке",
   "edd5611a96a67013": "Скрыт",
   "3d6039f3e56f6448": "Ожидание состояния хоста",
@@ -17154,7 +17187,12 @@
     [
       "count",
       "plural",
-      { "few": "секунды", "many": "секунд", "one": "секунда", "other": "секунды" }
+      {
+        "few": "секунды",
+        "many": "секунд",
+        "one": "секунда",
+        "other": "секунды"
+      }
     ]
   ],
   "ec045fc4902f8611": "Интервал проверки провайдеров",
@@ -23942,28 +23980,38 @@
   "5cabe242d6b7daf1": "Answer could not be understood",
   "310586b81f8214e9": "Could not be read",
   "56a64d1bf7b5c39d": "Reading the factory",
-  "56246c9f68ebd4d8": "No access to this Mac's files",
   "07b230fd33f6fa0e": "Nothing written yet",
   "da58558f1ed6d96c": "The reading could not be opened",
   "6e26c16690d83681": "This reading does not fit the app",
   "a599c85188be9c7f": "Sample data",
   "ca535aa699875284": "This reading is out of date",
   "b7c86647d5f79f12": "Showing the last reading",
-  "0c6810486fdc44ef": ["Written ", { "i": 1, "v": "v" }],
+  "0c6810486fdc44ef": [
+    "Written ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "b4dc6aceef5bb190": "Read again",
   "770cfe9185ecc3a7": "Waiting for this Mac to answer.",
-  "9655755fbe2fb460": "This device can connect, but it may not read files on the Mac. Pair it again with file access to see the factory.",
-  "5a2d554cabbfea89": "The factory-status workflow writes a reading every two minutes. Install it on this Mac, then turn on Workflows in Labs.",
+  "61a6c4fcc0d6791f": "The Factory status workflow is not running yet. Turn on Labs > Workflows.",
   "ce7fe0a54034b4a9": "Check that this Mac is awake and connected. This page tries again every minute while it is in view.",
   "bb8db9c961c74adf": [
     "The workflow and the app may come from different versions. Update both. The first mismatch is at ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     "."
   ],
   "39c1ab170036bcb5": "This reading is made up for testing. Nothing in it is real.",
   "894a2f320dc19265": [
     "It was written ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", and a new one is due every two minutes. The factory-status workflow has likely stopped."
   ],
   "51456ac01eadfe0b": "This Mac did not answer just now. This page tries again every minute.",
