@@ -1,9 +1,9 @@
-import { msg, T, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
 import type { FactoryStatus } from "../../types";
 import { openPullRequests, pullRequestUrl, type PullRequest, unreadable } from "./data";
-import { ACTION, NotCollected, RED, SubHead } from "./parts";
+import { ACTION, NotCollected, RED, Stale, SubHead } from "./parts";
 
 type Gates = NonNullable<PullRequest["gates"]>;
 
@@ -26,6 +26,7 @@ const iso = (at: number) => new Date(at).toISOString();
 
 export function OpenPrs({ status, now }: { readonly status: FactoryStatus; readonly now: number }) {
   const m = useMessages();
+  const gt = useGT();
   return (
     <>
       <SubHead id="prs-open">
@@ -49,7 +50,10 @@ export function OpenPrs({ status, now }: { readonly status: FactoryStatus; reado
         const failed = unreadable(status, project);
         return (
           <div key={project.key} className="mt-4">
-            <h4 className="font-arch-display text-xl font-semibold">{project.name}</h4>
+            <h4 className="font-arch-display text-xl font-semibold">
+              {project.name}
+              <Stale at={project.source.at} now={now} />
+            </h4>
             {failed ? (
               <p className={`mt-1 text-sm font-medium ${RED}`}>
                 <T>Its pull requests could not be read, so this list may be missing some.</T>
@@ -68,7 +72,13 @@ export function OpenPrs({ status, now }: { readonly status: FactoryStatus; reado
                       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                         <span className="font-medium tabular-nums">
                           {url ? (
-                            <a href={url} target="_blank" rel="noreferrer" className={ACTION}>
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={gt`Pull request ${pr.number}, opens in a new tab`}
+                              className={ACTION}
+                            >
                               #{pr.number}
                             </a>
                           ) : (
