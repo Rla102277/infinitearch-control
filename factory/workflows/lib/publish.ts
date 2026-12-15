@@ -376,12 +376,16 @@ export const prepareSnapshot = (options: {
 
 /** Makes `folder` and leaves it ours alone: owned by this user, with no group or other access. */
 const privateFolder = async (folder: string) => {
-  await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
-  const before = await NodeFSP.stat(folder);
-  if (!before.isDirectory() || before.uid !== process.getuid?.()) return false;
-  // `mkdir` leaves the mode of a folder that was already there.
-  await NodeFSP.chmod(folder, 0o700);
-  return ((await NodeFSP.stat(folder)).mode & 0o077) === 0;
+  try {
+    await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
+    const before = await NodeFSP.stat(folder);
+    if (!before.isDirectory() || before.uid !== process.getuid?.()) return false;
+    // `mkdir` leaves the mode of a folder that was already there.
+    await NodeFSP.chmod(folder, 0o700);
+    return ((await NodeFSP.stat(folder)).mode & 0o077) === 0;
+  } catch {
+    return false;
+  }
 };
 
 /**

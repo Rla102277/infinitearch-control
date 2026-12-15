@@ -168,15 +168,18 @@ describe("publishSnapshot", () => {
     expect(NodeFS.statSync(loose).mode & 0o077).toBe(0);
     const file = NodePath.join(loose, "not-a-folder");
     NodeFS.writeFileSync(file, "");
-    const refused = await publishSnapshot({
-      run,
-      label: "mbp",
-      stored: stored(),
-      lastPublishedAt: 0,
-      now: NOW,
-      folder: file,
-    });
-    expect(refused.published).toBe(false);
+    // A file where the folder should be, and a folder below a file: mkdir or stat throws.
+    for (const where of [file, NodePath.join(file, "below")]) {
+      const refused = await publishSnapshot({
+        run,
+        label: "mbp",
+        stored: stored(),
+        lastPublishedAt: 0,
+        now: NOW,
+        folder: where,
+      });
+      expect(refused).toEqual({ published: false, reason: "unsafe-folder" });
+    }
   });
 
   it("keeps the request file private, uniquely named, and removes it on every ending", async () => {
