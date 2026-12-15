@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { FactoryActionError } from "@t3tools/contracts";
+import { type FactoryActionError, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -99,24 +99,57 @@ it.effect("checklist 3: remembers each project's Foreman thread and lets it be c
   withActions(() =>
     Effect.gen(function* () {
       const actions = yield* FactoryActions.FactoryActions;
-      const thread = { environmentId: "synthetic-environment", threadId: "synthetic-thread" };
+      const thread = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
       assert.deepEqual(yield* actions.foremanThreads(), {});
       yield* actions.saveForemanThread({ project: "synthetic-almanac", thread });
       yield* actions.saveForemanThread({
         project: "synthetic-orchard",
-        thread: { ...thread, threadId: "synthetic-other" },
+        thread: { ...thread, threadId: ThreadId.make("synthetic-other") },
       });
       yield* actions.saveForemanThread({
         project: "synthetic-almanac",
-        thread: { ...thread, threadId: "synthetic-second" },
+        thread: { ...thread, threadId: ThreadId.make("synthetic-second") },
       });
       assert.deepEqual(yield* actions.foremanThreads(), {
-        "synthetic-almanac": { ...thread, threadId: "synthetic-second" },
-        "synthetic-orchard": { ...thread, threadId: "synthetic-other" },
+        "synthetic-almanac": { ...thread, threadId: ThreadId.make("synthetic-second") },
+        "synthetic-orchard": { ...thread, threadId: ThreadId.make("synthetic-other") },
       });
       yield* actions.saveForemanThread({ project: "synthetic-almanac", thread: null });
       assert.deepEqual(yield* stored("factory.foremanThreads"), {
-        "synthetic-orchard": { ...thread, threadId: "synthetic-other" },
+        "synthetic-orchard": { ...thread, threadId: ThreadId.make("synthetic-other") },
+      });
+    }),
+  ),
+);
+
+it.effect("checklist 3: drops a bad stored pick on read and keeps the others", () =>
+  withActions(() =>
+    Effect.gen(function* () {
+      const actions = yield* FactoryActions.FactoryActions;
+      const good = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
+      yield* put("factory.foremanThreads", {
+        "synthetic-almanac": good,
+        "synthetic-orchard": { environmentId: " ", threadId: "synthetic-thread" },
+        "synthetic-other": { environmentId: "synthetic-environment", threadId: "bad\0id" },
+        "synthetic-third": "not a pick",
+      });
+      assert.deepEqual(yield* actions.foremanThreads(), { "synthetic-almanac": good });
+      yield* actions.saveForemanThread({
+        project: "synthetic-orchard",
+        thread: {
+          environmentId: EnvironmentId.make("synthetic-environment"),
+          threadId: ThreadId.make("synthetic-second"),
+        },
+      });
+      assert.deepEqual(yield* stored("factory.foremanThreads"), {
+        "synthetic-almanac": good,
+        "synthetic-orchard": { ...good, threadId: "synthetic-second" },
       });
     }),
   ),
@@ -126,7 +159,10 @@ it.effect("checklist 3: saves no Foreman thread for a project outside the curren
   withActions(() =>
     Effect.gen(function* () {
       const actions = yield* FactoryActions.FactoryActions;
-      const thread = { environmentId: "synthetic-environment", threadId: "synthetic-thread" };
+      const thread = {
+        environmentId: EnvironmentId.make("synthetic-environment"),
+        threadId: ThreadId.make("synthetic-thread"),
+      };
       assert.equal(
         yield* reasonOf(actions.saveForemanThread({ project: "unknown", thread })),
         "not-current",

@@ -1,5 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, type FactoryForemanThread, ThreadId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type FactoryForemanThread } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
@@ -7,6 +6,8 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from "reac
 import { Button } from "../../components/ui/button";
 import {
   Select,
+  SelectGroup,
+  SelectGroupLabel,
   SelectItem,
   SelectPopup,
   SelectTrigger,
@@ -15,32 +16,32 @@ import {
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import {
-  useAllEnvironmentShellsBootstrapped,
   useProjects,
-  useThreadShell,
   useThreadVisibleTurnItems,
   useVisibleThreadShells,
 } from "../../state/entities";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { useEnvironmentsWithScope } from "../../state/session";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { popOutThread } from "../../threadPopoutActions";
 import {
   type FactoryAction,
   type ForemanSendInput,
-  type ForemanSendResult,
   useForemanSendAction,
-  useForemanThreads,
   useSaveForemanThreadAction,
 } from "../actions";
 import { Section } from "../almanac/Section";
 import type { FactoryStatus } from "../types";
+import type { ForemanSendResult } from "./foreman/send";
 import {
+  type ForemanCandidates,
   foremanCandidates,
   type ForemanPick,
   type ForemanThreadRow,
   type ForemanThreadState,
   latestAssistantReply,
-  resolveForemanPick,
 } from "./foreman/threads";
+import { useForemanPick } from "./foreman/useForemanPick";
 import type { PanelProps } from "./types";
 
 type FactoryProject = FactoryStatus["projects"][number];
@@ -49,8 +50,13 @@ type FactoryProject = FactoryStatus["projects"][number];
 const legacyStorageKey = (project: string) =>
   `infinitearch.factory.foreman.${encodeURIComponent(project)}`;
 
-const threadValue = ({ environmentId, threadId }: FactoryForemanThread) =>
-  `${environmentId}/${threadId}`;
+const threadValue = ({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: string;
+  readonly threadId: string;
+}) => `${environmentId}/${threadId}`;
 
 function StateLabel({ state }: { readonly state: ForemanThreadState }) {
   switch (state) {
@@ -69,7 +75,7 @@ function StateLabel({ state }: { readonly state: ForemanThreadState }) {
 
 interface ForemanEntryViewProps {
   readonly project: FactoryProject;
-  readonly candidates: ReadonlyArray<ForemanThreadRow>;
+  readonly candidates: ForemanCandidates;
   readonly pick: ForemanPick;
   readonly reply: { readonly text: string; readonly at: number } | null;
   readonly now: number;
@@ -97,9 +103,9 @@ export function ForemanEntryView({
   const projectHeadingId = useId();
   const row = pick.kind === "ready" || pick.kind === "archived" ? pick.row : null;
   const selectedValue = pick.kind === "none" ? "" : threadValue(pick.thread);
-  const selectedRow = candidates.find((candidate) => threadValue(candidate) === selectedValue);
+  const selectedRow = candidates.rows.find((candidate) => threadValue(candidate) === selectedValue);
   const choose = (value: string | null) => {
-    const next = candidates.find((candidate) => threadValue(candidate) === value);
+    const next = candidates.rows.find((candidate) => threadValue(candidate) === value);
     if (next !== undefined) {
       onPick({ environmentId: next.environmentId, threadId: next.threadId });
     }
@@ -118,7 +124,7 @@ export function ForemanEntryView({
           </span>
           <Select
             value={selectedValue}
-            disabled={!canPick || (candidates.length === 0 && pick.kind === "none")}
+            disabled={!canPick || (candidates.rows.length === 0 && pick.kind === "none")}
             onValueChange={choose}
           >
             <SelectTrigger
@@ -138,22 +144,28 @@ export function ForemanEntryView({
               </SelectValue>
             </SelectTrigger>
             <SelectPopup alignItemWithTrigger={false}>
-              {candidates.map((candidate) => (
-                <SelectItem key={threadValue(candidate)} value={threadValue(candidate)}>
-                  <span className="grid min-w-0">
-                    <span className="truncate" translate="no">
-                      {candidate.title}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground" translate="no">
-                      {candidate.provider} · {candidate.model} ·{" "}
-                      {formatRelativeTimeLabel(new Date(candidate.updatedAt).toISOString(), now, m)}
-                    </span>
-                  </span>
-                </SelectItem>
-              ))}
+              {candidates.scope === "all" ? (
+                <SelectGroup>
+                  <SelectGroupLabel>
+                    <T>All threads</T>
+                  </SelectGroupLabel>
+                  {candidates.rows.map((candidate) => (
+                    <CandidateItem key={threadValue(candidate)} candidate={candidate} now={now} />
+                  ))}
+                </SelectGroup>
+              ) : (
+                candidates.rows.map((candidate) => (
+                  <CandidateItem key={threadValue(candidate)} candidate={candidate} now={now} />
+                ))
+              )}
             </SelectPopup>
           </Select>
-          <PickNotice pick={pick} hasCandidates={candidates.length > 0} />
+          {pick.kind === "ready" ? (
+            <p className="mt-1 truncate text-xs text-arch-forest/75" translate="no">
+              {pick.row.projectName} · {pick.row.environmentLabel}
+            </p>
+          ) : null}
+          <PickNotice pick={pick} candidates={candidates} />
           {pick.kind === "ready" ? (
             <div className="mt-4 border-l-2 border-arch-gold pl-3">
               <p className="arch-label text-xs font-medium text-arch-gold">
@@ -248,20 +260,49 @@ export function ForemanEntryView({
   );
 }
 
+function CandidateItem({
+  candidate,
+  now,
+}: {
+  readonly candidate: ForemanThreadRow;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  return (
+    <SelectItem value={threadValue(candidate)}>
+      <span className="grid min-w-0">
+        <span className="truncate" translate="no">
+          {candidate.title}
+        </span>
+        <span className="truncate text-xs text-muted-foreground" translate="no">
+          {candidate.projectName} · {candidate.environmentLabel} · {candidate.provider} ·{" "}
+          {candidate.model} ·{" "}
+          {formatRelativeTimeLabel(new Date(candidate.updatedAt).toISOString(), now, m)}
+        </span>
+      </span>
+    </SelectItem>
+  );
+}
+
 function PickNotice({
   pick,
-  hasCandidates,
+  candidates,
 }: {
   readonly pick: ForemanPick;
-  readonly hasCandidates: boolean;
+  readonly candidates: ForemanCandidates;
 }) {
   if (pick.kind === "none") {
     return (
       <p className="mt-2 text-sm text-arch-forest/75">
-        {hasCandidates ? (
-          <T>No Foreman thread is picked. Choose one above.</T>
-        ) : (
+        {candidates.rows.length === 0 ? (
           <T>This app has no threads to pick yet. Start one, then pick it here.</T>
+        ) : candidates.scope === "all" ? (
+          <T>
+            No Foreman thread is picked. No app project matches this one, so every thread you can
+            operate is listed under All threads.
+          </T>
+        ) : (
+          <T>No Foreman thread is picked. Choose one above.</T>
         )}
       </p>
     );
@@ -308,7 +349,7 @@ function MessageComposer({
   const [text, setText] = useState("");
   const [steer, setSteer] = useState(false);
   const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<"sent" | "failed" | null>(null);
+  const [feedback, setFeedback] = useState<"sent" | "failed" | "invalid" | null>(null);
   const textId = useId();
   const steerId = useId();
   const steerLabelId = useId();
@@ -329,7 +370,7 @@ function MessageComposer({
       setText("");
       setFeedback("sent");
     } else {
-      setFeedback("failed");
+      setFeedback(result.reason === "invalid-text" ? "invalid" : "failed");
     }
   };
 
@@ -387,7 +428,10 @@ function MessageComposer({
         </p>
       ) : steer ? (
         <p className="mt-1 text-xs text-arch-forest/75">
-          <T>The message joins the turn that is running now.</T>
+          <T>
+            Steer asks the running turn to take the message now. If the provider cannot, it waits
+            its turn.
+          </T>
         </p>
       ) : (
         <p className="mt-1 text-xs text-arch-forest/75">
@@ -401,6 +445,10 @@ function MessageComposer({
       ) : !available ? (
         <p className="mt-1 text-sm text-arch-forest/75">
           <T>This connection cannot send messages.</T>
+        </p>
+      ) : feedback === "invalid" ? (
+        <p role="status" className="mt-1 text-sm text-arch-gold">
+          <T>A message needs some text, no NUL characters, and at most 4000 characters.</T>
         </p>
       ) : feedback === "failed" ? (
         <p role="status" className="mt-1 text-sm text-arch-gold">
@@ -418,13 +466,11 @@ function MessageComposer({
 function ForemanEntry({
   project,
   now,
-  picked,
   save,
   send,
 }: {
   readonly project: FactoryProject;
   readonly now: number;
-  readonly picked: FactoryForemanThread | undefined;
   readonly save: FactoryAction<{
     readonly project: string;
     readonly thread: FactoryForemanThread | null;
@@ -434,16 +480,16 @@ function ForemanEntry({
   const m = useMessages();
   const shells = useVisibleThreadShells();
   const appProjects = useProjects();
-  const loaded = useAllEnvironmentShellsBootstrapped();
-  const ref =
-    picked === undefined
-      ? null
-      : scopeThreadRef(EnvironmentId.make(picked.environmentId), ThreadId.make(picked.threadId));
-  const shell = useThreadShell(ref);
-  const pick = resolveForemanPick(picked, shell, loaded);
+  const environments = useEnvironmentIdentities();
+  const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const { pick, ref } = useForemanPick(project.key);
   const items = useThreadVisibleTurnItems(pick.kind === "ready" ? ref : null);
   const reply = pick.kind === "ready" ? latestAssistantReply(items) : null;
-  const candidates = foremanCandidates(shells, appProjects, project);
+  const candidates = foremanCandidates(shells, appProjects, project, {
+    operable,
+    environmentLabel: (environmentId) =>
+      environments.find((environment) => environment.environmentId === environmentId)?.label ?? "",
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes an Orca-era choice from browser storage
   useEffect(() => {
     try {
@@ -465,7 +511,12 @@ function ForemanEntry({
       onPopOut={() => {
         if (ref !== null) popOutThread(ref, m);
       }}
-      send={send}
+      send={{
+        ...send,
+        // The thread's own environment decides, not the Mac the factory page reads.
+        available:
+          send.available && pick.kind === "ready" && operable.has(pick.thread.environmentId),
+      }}
     />
   );
 }
@@ -473,7 +524,6 @@ function ForemanEntry({
 export function ForemanPanel({ status, now }: PanelProps) {
   const send = useForemanSendAction();
   const save = useSaveForemanThreadAction();
-  const { threads } = useForemanThreads();
   return (
     <Section id="foreman" label={<T>Foreman</T>}>
       {status.projects.length === 0 ? (
@@ -485,14 +535,7 @@ export function ForemanPanel({ status, now }: PanelProps) {
       ) : (
         <div className="mt-4 space-y-5">
           {status.projects.map((project) => (
-            <ForemanEntry
-              key={project.key}
-              project={project}
-              now={now}
-              picked={threads[project.key]}
-              save={save}
-              send={send}
-            />
+            <ForemanEntry key={project.key} project={project} now={now} save={save} send={send} />
           ))}
         </div>
       )}

@@ -1,6 +1,8 @@
 import * as Result from "effect/Result";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import "~/index.css";
 import { render } from "../../../../test/render";
@@ -8,6 +10,7 @@ import type { FactoryAction, ForemanSendInput } from "../../actions";
 import { decodeFactoryStatus, type FactoryStatus } from "../../types";
 import fixture from "../../fixtures/factory-status.synthetic.json";
 import { ForemanEntryView, ForemanPanel } from "../ForemanPanel";
+import type { ForemanSendResult } from "./send";
 import type { ForemanPick, ForemanThreadRow } from "./threads";
 
 const NOW = 1_765_814_400_000;
@@ -16,10 +19,13 @@ const PROJECT = FIXTURE.projects.find((project) => project.key === "synthetic-al
 if (PROJECT === undefined) throw new Error("The synthetic fixture needs the Almanac project.");
 const STATUS: FactoryStatus = { ...FIXTURE, projects: [PROJECT] };
 
+const ENVIRONMENT = "synthetic-environment";
 const row = (threadId: string, overrides: Partial<ForemanThreadRow> = {}): ForemanThreadRow => ({
-  environmentId: "synthetic-environment",
-  threadId,
+  environmentId: EnvironmentId.make(ENVIRONMENT),
+  threadId: ThreadId.make(threadId),
   title: `Synthetic ${threadId}`,
+  projectName: "Synthetic Almanac",
+  environmentLabel: "Synthetic Mac",
   provider: "synthetic-provider",
   model: "Synthetic Model",
   state: "working",
@@ -29,16 +35,22 @@ const row = (threadId: string, overrides: Partial<ForemanThreadRow> = {}): Forem
 });
 const FOREMAN = row("foreman");
 const OTHER = row("other", { state: "done" });
+const threadOf = ({ environmentId, threadId }: ForemanThreadRow) => ({ environmentId, threadId });
 const ready = (thread: ForemanThreadRow): ForemanPick => ({
   kind: "ready",
-  thread: { environmentId: thread.environmentId, threadId: thread.threadId },
+  thread: threadOf(thread),
   row: thread,
 });
+const projectScope = { scope: "project", rows: [FOREMAN, OTHER] } as const;
 const REPLY = { text: "Wave 2 is moving. Two reviews are waiting.", at: NOW - 120_000 };
 
 const sendAction = (available = true) => {
-  const run = vi.fn(async (_input: ForemanSendInput) => ({ ok: true }) as const);
-  const action: FactoryAction<ForemanSendInput> = { available, pending: false, run };
+  const run = vi.fn(async (_input: ForemanSendInput): Promise<ForemanSendResult> => ({ ok: true }));
+  const action: FactoryAction<ForemanSendInput, ForemanSendResult> = {
+    available,
+    pending: false,
+    run,
+  };
   return { action, run };
 };
 
@@ -51,7 +63,7 @@ const renderView = (
   const screen = render(
     <ForemanEntryView
       project={PROJECT}
-      candidates={[FOREMAN, OTHER]}
+      candidates={projectScope}
       pick={ready(FOREMAN)}
       reply={REPLY}
       now={NOW}
@@ -74,7 +86,11 @@ describe("Foreman panel", () => {
     await expect.element(view.getByRole("option", { name: /Synthetic other/ })).toBeInTheDocument();
     await expect
       .element(
-        view.getByRole("option", { name: /synthetic-provider · Synthetic Model · 2m ago/ }).first(),
+        view
+          .getByRole("option", {
+            name: /Synthetic Almanac · Synthetic Mac · synthetic-provider · Synthetic Model · 2m ago/,
+          })
+          .first(),
       )
       .toBeInTheDocument();
     await userEvent.click(view.getByRole("option", { name: /Synthetic other/ }));
@@ -183,7 +199,7 @@ describe("Foreman panel", () => {
   });
 
   it("checklist 4: shows a deleted or archived pick and lets another thread be picked", async () => {
-    const thread = { environmentId: "synthetic-environment", threadId: "foreman" };
+    const thread = threadOf(FOREMAN);
     const gone = renderView({ pick: { kind: "gone", thread }, reply: null });
     {
       await using view = await gone.screen;
@@ -212,6 +228,39 @@ describe("Foreman panel", () => {
       .element(view.getByText("The picked thread is archived. Choose another one above."))
       .toBeInTheDocument();
     expect(view.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
+  it("checklist 1: with no matching app project, lists threads under a labelled All threads group", async () => {
+    const { screen } = renderView({
+      pick: { kind: "none" },
+      reply: null,
+      candidates: { scope: "all", rows: [OTHER] },
+    });
+    await using view = await screen;
+
+    await expect
+      .element(view.getByText(/No app project matches this one, so every thread you can operate/))
+      .toBeInTheDocument();
+    await userEvent.click(view.getByRole("combobox", { name: "Foreman thread Synthetic Almanac" }));
+    await expect.element(page.getByText("All threads", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole("option", { name: /Synthetic other/ })).toBeInTheDocument();
+  });
+
+  it("checklist 3: tells the person when a message is not valid text", async () => {
+    const send = sendAction();
+    send.run.mockResolvedValueOnce({ ok: false, reason: "invalid-text" });
+    const { screen } = renderView({}, send);
+    await using view = await screen;
+
+    await userEvent.type(view.getByRole("textbox", { name: "Message the Foreman" }), "Go on");
+    await userEvent.click(view.getByRole("button", { name: "Send message" }));
+    await expect
+      .element(
+        view.getByText(
+          "A message needs some text, no NUL characters, and at most 4000 characters.",
+        ),
+      )
+      .toBeInTheDocument();
   });
 
   it("checklist 1: the connected panel starts with no pick and says this app has no thread to pick", async () => {

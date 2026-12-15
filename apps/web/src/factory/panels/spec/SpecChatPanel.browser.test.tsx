@@ -6,10 +6,31 @@ import { render } from "../../../../test/render";
 import type { FactoryAction } from "../../actions";
 import type { FactoryStatus } from "../../types";
 import { SEND_PREFIX, SpecChatPanel, SpecChatView } from "../SpecChatPanel";
+import type { ForemanPick } from "../foreman/threads";
 import { specDraftStorageKey } from "./specDraft";
 
 const status = syntheticStatus as unknown as FactoryStatus;
 const projectKey = status.projects[0]!.key;
+
+const READY_PICK: ForemanPick = {
+  kind: "ready",
+  thread: {
+    environmentId: "synthetic-environment" as never,
+    threadId: "synthetic-thread" as never,
+  },
+  row: {
+    environmentId: "synthetic-environment" as never,
+    threadId: "synthetic-thread" as never,
+    title: "Synthetic foreman thread",
+    projectName: "Synthetic Almanac",
+    environmentLabel: "Synthetic Mac",
+    provider: "synthetic-provider",
+    model: "Synthetic Model",
+    state: "working",
+    updatedAt: 0,
+    archived: false,
+  },
+};
 
 const fakeAction = () => {
   const run = vi.fn(async (_input: { project: string; text: string }) => ({ ok: true }) as const);
@@ -60,7 +81,12 @@ it("checklist 34: saves the spec per project and sends it with the plan-only lin
   const send = fakeAction();
 
   await using screen = await render(
-    <SpecChatView status={status} saveAction={save.action} sendAction={send.action} />,
+    <SpecChatView
+      status={status}
+      saveAction={save.action}
+      sendAction={send.action}
+      PickGate={({ children }) => children(READY_PICK)}
+    />,
   );
 
   await screen.getByRole("textbox", { name: "Goal" }).fill("Ship it");
@@ -72,6 +98,9 @@ it("checklist 34: saves the spec per project and sends it with the plan-only lin
 
   await screen.getByRole("button", { name: "Send to Foreman" }).click();
   expect(send.run).not.toHaveBeenCalled();
+  await expect
+    .element(page.getByText("Synthetic foreman thread · Synthetic Mac"))
+    .toBeInTheDocument();
   const confirm = await page.getByRole("button", { name: "Confirm send" }).findElement();
   (confirm as HTMLElement).click();
   expect(send.run).toHaveBeenCalledTimes(1);

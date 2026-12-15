@@ -1,10 +1,13 @@
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
+
 export const FactoryStatusInput = Schema.Struct({});
 
 export const FactoryStatusResult = Schema.NullOr(Schema.String);
 
 const FACTORY_SPEC_MAX_BYTES = 64 * 1024;
+const FACTORY_MESSAGE_MAX_CHARS = 4_000;
 
 const Key = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100));
 const isWritten = Schema.makeFilter(
@@ -13,18 +16,31 @@ const isWritten = Schema.makeFilter(
   { expected: "text without NUL characters that is not blank" },
 );
 
+/** What a message to a Foreman may be: written, without NUL characters, at most 4000 characters. */
+export const FactoryMessageText = Schema.String.check(
+  Schema.isMaxLength(FACTORY_MESSAGE_MAX_CHARS),
+  isWritten,
+);
+
+const isPlainId = Schema.makeFilter((id: string) => id.length <= 100 && !id.includes("\0"), {
+  expected: "an id of at most 100 characters without NUL characters",
+});
+
 /** A thread of this app: the environment it lives in and its id. */
-const ForemanThread = Schema.Struct({ environmentId: Key, threadId: Key });
-export type FactoryForemanThread = typeof ForemanThread.Type;
+export const FactoryForemanThread = Schema.Struct({
+  environmentId: EnvironmentId.check(isPlainId),
+  threadId: ThreadId.check(isPlainId),
+});
+export type FactoryForemanThread = typeof FactoryForemanThread.Type;
 
 export const FactoryForemanThreadsInput = Schema.Struct({});
 /** Each project's key, with the thread that is its Foreman. A project without a pick is absent. */
-export const FactoryForemanThreadsResult = Schema.Record(Key, ForemanThread);
+export const FactoryForemanThreadsResult = Schema.Record(Key, FactoryForemanThread);
 
 export const FactorySaveForemanThreadInput = Schema.Struct({
   project: Key,
   /** Null clears the pick. */
-  thread: Schema.NullOr(ForemanThread),
+  thread: Schema.NullOr(FactoryForemanThread),
 });
 export type FactorySaveForemanThreadInput = typeof FactorySaveForemanThreadInput.Type;
 

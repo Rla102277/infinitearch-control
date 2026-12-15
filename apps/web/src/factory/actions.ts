@@ -7,12 +7,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
-  EnvironmentId,
+  type EnvironmentId,
   type FactoryAnswerNeedInput,
   type FactoryForemanThread,
   type FactorySaveForemanThreadInput,
   type FactorySaveSpecInput,
-  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -21,22 +20,23 @@ import { useState } from "react";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { newMessageId } from "~/lib/utils";
 import { readThreadShell } from "../state/entities";
-import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
-import { useEnvironmentScope } from "../state/session";
+import { useEnvironmentsWithScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { foremanThreadRow } from "./panels/foreman/threads";
+import { type ForemanSendResult, sendToForeman } from "./panels/foreman/send";
 import { useFactoryReading } from "./state";
 
 /** The only writes the Factory page makes. Each hook returns the same shape. */
 export type ActionResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" };
-
-/** A send also fails when the project has no Foreman thread to take it. */
-export type ForemanSendResult = ActionResult | { readonly ok: false; readonly reason: "no-thread" };
 
 export interface FactoryAction<Input, Result = ActionResult> {
   /** False without a connection, and for a session that may only read. */
@@ -141,51 +141,37 @@ export function useSaveForemanThreadAction(): FactoryAction<FactorySaveForemanTh
 export interface ForemanSendInput {
   readonly project: string;
   readonly text: string;
-  /** Join the turn that is running now. Without it a message waits for that turn to end. */
+  /** Ask the running turn to take the message now. Without it, or when the provider cannot, it waits its turn. */
   readonly steer?: boolean;
 }
 
-/**
- * Message a project's Foreman thread the way the composer does. A thread that is not working
- * takes the message as its next turn, so `steer` only has an effect while it works.
- */
+/** Message a project's Foreman thread the way the composer does; see `sendToForeman`. */
 export function useForemanSendAction(): FactoryAction<ForemanSendInput, ForemanSendResult> {
-  const environmentId = useFactoryEnvironmentId();
   const { threads } = useForemanThreads();
-  const available = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const environments = useEnvironmentIdentities();
+  const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [pending, setPending] = useState(false);
   return {
-    available,
+    // Whether the picked thread's own environment may be operated is checked per send.
+    available: operable.size > 0,
     pending,
     run: async ({ project, text, steer }) => {
-      const pick = threads[project];
-      if (!available) return { ok: false, reason: "unavailable" };
-      if (pick === undefined) return { ok: false, reason: "no-thread" };
-      const ref = scopeThreadRef(
-        EnvironmentId.make(pick.environmentId),
-        ThreadId.make(pick.threadId),
-      );
-      const shell = readThreadShell(ref);
-      if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) {
-        return { ok: false, reason: "no-thread" };
-      }
-      const working = foremanThreadRow(shell).state === "working";
+      const thread = threads[project];
       setPending(true);
-      const result = await startTurn({
-        environmentId: ref.environmentId,
-        input: {
-          threadId: ref.threadId,
-          message: { messageId: newMessageId(), role: "user", text, attachments: [] },
-          modelSelection: shell.modelSelection,
-          runtimeMode: shell.runtimeMode,
-          interactionMode: shell.interactionMode,
-          dispatchMode: working ? (steer === true ? "steer" : "queue") : "auto",
-          createdAt: new Date().toISOString(),
-        },
-      });
-      setPending(false);
-      return AsyncResult.isSuccess(result) ? { ok: true } : { ok: false, reason: "failed" };
+      return sendToForeman({
+        thread,
+        shell:
+          thread === undefined
+            ? null
+            : readThreadShell(scopeThreadRef(thread.environmentId, thread.threadId)),
+        operable,
+        text,
+        steer: steer === true,
+        messageId: newMessageId(),
+        createdAt: new Date().toISOString(),
+        startTurn,
+      }).finally(() => setPending(false));
     },
   };
 }

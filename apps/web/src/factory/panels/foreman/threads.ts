@@ -1,6 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
-import type { FactoryForemanThread, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  FactoryForemanThread,
+  OrchestrationV2ProjectedTurnItem,
+  ThreadId,
+} from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 
@@ -8,9 +13,12 @@ export type ForemanThreadState = "working" | "waiting" | "done" | "errored" | "o
 
 /** One of this app's threads, as the Foreman picker and the state line show it. */
 export interface ForemanThreadRow {
-  readonly environmentId: string;
-  readonly threadId: string;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly title: string;
+  /** The app project the thread belongs to, and the environment it runs in. */
+  readonly projectName: string;
+  readonly environmentLabel: string;
   readonly provider: string;
   readonly model: string;
   readonly state: ForemanThreadState;
@@ -19,7 +27,7 @@ export interface ForemanThreadRow {
   readonly archived: boolean;
 }
 
-const stateOf = (shell: EnvironmentThreadShell): ForemanThreadState => {
+export const foremanThreadState = (shell: EnvironmentThreadShell): ForemanThreadState => {
   switch (resolveThreadListStatus(shell)) {
     case "connecting":
     case "reconnecting":
@@ -42,22 +50,38 @@ const stateOf = (shell: EnvironmentThreadShell): ForemanThreadState => {
   }
 };
 
-export const foremanThreadRow = (shell: EnvironmentThreadShell): ForemanThreadRow => ({
+interface ForemanThreadLabels {
+  readonly projectName: string;
+  readonly environmentLabel: string;
+}
+
+const foremanThreadRow = (
+  shell: EnvironmentThreadShell,
+  labels: ForemanThreadLabels,
+): ForemanThreadRow => ({
   environmentId: shell.environmentId,
   threadId: shell.id,
   title: shell.title,
+  ...labels,
   provider: shell.modelSelection.instanceId,
   model: formatModelSlugName(shell.modelSelection.model),
-  state: stateOf(shell),
+  state: foremanThreadState(shell),
   updatedAt: Date.parse(shell.updatedAt),
   archived: shell.archivedAt !== null,
 });
 
 const norm = (text: string) => text.trim().toLowerCase();
 
+export interface ForemanCandidates {
+  /** `project`: threads of the app project that carries the factory project's name. `all`: none does. */
+  readonly scope: "project" | "all";
+  readonly rows: ReadonlyArray<ForemanThreadRow>;
+}
+
 /**
- * The threads a project's Foreman may be: those of this app's projects that carry the factory
- * project's name, key or repo name, or all of them when the app has no such project. Newest first.
+ * The threads a project's Foreman may be: live threads, in environments the caller can operate, of
+ * the app projects that carry the factory project's name, key or repo name. With no such project
+ * the list is every live thread of those environments and says so (`scope: "all"`). Newest first.
  */
 export function foremanCandidates(
   shells: ReadonlyArray<EnvironmentThreadShell>,
@@ -68,28 +92,48 @@ export function foremanCandidates(
     readonly workspaceRoot: string;
   }>,
   project: { readonly key: string; readonly name: string; readonly repo: string },
-): ReadonlyArray<ForemanThreadRow> {
+  context: {
+    readonly operable: ReadonlySet<string>;
+    readonly environmentLabel: (environmentId: string) => string;
+  },
+): ForemanCandidates {
   const names = new Set(
     [project.key, project.name, project.repo.split("/").at(-1) ?? ""].map(norm).filter(Boolean),
+  );
+  const projectKey = (environmentId: string, id: string) => `${environmentId}/${id}`;
+  const projectTitles = new Map(
+    appProjects.map((candidate) => [
+      projectKey(candidate.environmentId, candidate.id),
+      candidate.title,
+    ]),
   );
   const matching = new Set(
     appProjects
       .filter(
         (candidate) =>
-          names.has(norm(candidate.title)) ||
-          names.has(norm(candidate.workspaceRoot.split(/[\\/]/).at(-1) ?? "")),
+          context.operable.has(candidate.environmentId) &&
+          (names.has(norm(candidate.title)) ||
+            names.has(norm(candidate.workspaceRoot.split(/[\\/]/).at(-1) ?? ""))),
       )
-      .map((candidate) => `${candidate.environmentId}/${candidate.id}`),
+      .map((candidate) => projectKey(candidate.environmentId, candidate.id)),
   );
-  return shells
+  const scope = matching.size > 0 ? "project" : "all";
+  const rows = shells
     .filter(
       (shell) =>
         shell.archivedAt === null &&
         shell.deletedAt === null &&
-        (matching.size === 0 || matching.has(`${shell.environmentId}/${shell.projectId}`)),
+        context.operable.has(shell.environmentId) &&
+        (scope === "all" || matching.has(projectKey(shell.environmentId, shell.projectId))),
     )
-    .map(foremanThreadRow)
+    .map((shell) =>
+      foremanThreadRow(shell, {
+        projectName: projectTitles.get(projectKey(shell.environmentId, shell.projectId)) ?? "",
+        environmentLabel: context.environmentLabel(shell.environmentId),
+      }),
+    )
     .toSorted((a, b) => b.updatedAt - a.updatedAt);
+  return { scope, rows };
 }
 
 export type ForemanPick =
@@ -113,12 +157,13 @@ export function resolveForemanPick(
   thread: FactoryForemanThread | undefined,
   shell: EnvironmentThreadShell | null,
   loaded: boolean,
+  labels: ForemanThreadLabels,
 ): ForemanPick {
   if (thread === undefined) return { kind: "none" };
   if (shell === null || shell.deletedAt !== null) {
     return loaded ? { kind: "gone", thread } : { kind: "loading", thread };
   }
-  const row = foremanThreadRow(shell);
+  const row = foremanThreadRow(shell, labels);
   return row.archived ? { kind: "archived", thread, row } : { kind: "ready", thread, row };
 }
 

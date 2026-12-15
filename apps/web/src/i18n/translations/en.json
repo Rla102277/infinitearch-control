@@ -23850,10 +23850,16 @@
   "64a0aae98b51f60c": "Errored",
   "624f367d81b2bbe2": "Foreman thread",
   "6da259f0e1959cc0": "Steering is only possible while the Foreman is working. Otherwise the message is its next turn.",
-  "a5010dbd3176c1ff": "The message joins the turn that is running now.",
   "0662866c7e0daab2": "The message waits for the running turn to finish.",
   "237a05427fb396df": "Pick a Foreman thread to send it a message.",
   "ca8068450727cd13": "This connection cannot send messages.",
   "cf95a03d7f268d02": "Choose another thread",
-  "a1a7358b14f1daad": "Pick a Foreman thread for this project first"
+  "a1a7358b14f1daad": "Pick a Foreman thread for this project first",
+  "0441234135ec7fc4": "This project has no live Foreman thread. Pick one in the Foreman panel first.",
+  "f1a90d5c61ac859e": "This spec is longer than 4000 characters or holds a NUL character, so it cannot be sent.",
+  "a3bbe679134347e2": "No Foreman thread is picked. No app project matches this one, so every thread you can operate is listed under All threads.",
+  "2763be595fdda7ff": "All threads",
+  "4d95320c1881ffec": "Steer asks the running turn to take the message now. If the provider cannot, it waits its turn.",
+  "6fc4f5af1193f7f2": "A message needs some text, no NUL characters, and at most 4000 characters.",
+  "bdf610db298bc13d": "The spec is too long to send, or holds a NUL character"
 }

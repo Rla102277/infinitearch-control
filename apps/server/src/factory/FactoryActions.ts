@@ -2,6 +2,7 @@ import * as NodeOS from "node:os";
 
 import {
   FactoryActionError,
+  FactoryForemanThreadsResult,
   type FactoryAnswerNeedInput,
   type FactoryForemanThread,
   type FactorySaveForemanThreadInput,
@@ -98,13 +99,18 @@ const Answers = Schema.Record(
   Schema.Struct({ answer: Schema.String, answeredAt: Schema.Number }),
 );
 const answersEntry = store.entry("factory.answers", Answers);
+// Stored loosely so one bad entry cannot hide the others; `validPicks` holds every read to the contract.
 const foremanThreadsEntry = store.entry(
   "factory.foremanThreads",
-  Schema.Record(
-    Schema.String,
-    Schema.Struct({ environmentId: Schema.String, threadId: Schema.String }),
-  ),
+  Schema.Record(Schema.String, Schema.Json),
 );
+const isPick = Schema.is(FactoryForemanThreadsResult);
+const validPicks = (stored: Option.Option<Readonly<Record<string, Schema.Json>>>) =>
+  Object.fromEntries(
+    Object.entries(Option.getOrElse(stored, () => ({}))).filter(([project, thread]) =>
+      isPick({ [project]: thread }),
+    ),
+  ) as typeof FactoryForemanThreadsResult.Type;
 const specsEntry = store.entry(
   "factory.specs",
   Schema.Record(Schema.String, Schema.Struct({ text: Schema.String, savedAt: Schema.Number })),
@@ -158,7 +164,7 @@ const make = Effect.gen(function* () {
   );
 
   const foremanThreads = Effect.fn("FactoryActions.foremanThreads")(function* () {
-    return Option.getOrElse(yield* foremanThreadsEntry.get, () => ({}));
+    return validPicks(yield* foremanThreadsEntry.get);
   }, guarded);
 
   const saveForemanThread = Effect.fn("FactoryActions.saveForemanThread")(function* (
@@ -167,7 +173,7 @@ const make = Effect.gen(function* () {
     const { projects } = yield* targets;
     if (!projects.some(({ key }) => key === input.project)) return yield* notCurrent();
     yield* foremanThreadsEntry.update((current) => {
-      const others = Object.entries(Option.getOrElse(current, () => ({}))).filter(
+      const others = Object.entries(validPicks(current)).filter(
         ([project]) => project !== input.project,
       );
       return Object.fromEntries(
