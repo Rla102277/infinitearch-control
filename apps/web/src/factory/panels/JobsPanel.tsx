@@ -42,6 +42,15 @@ export const isWorkingNow = (worker: Worker) =>
 export const filterJobsByProject = (workers: ReadonlyArray<Worker>, project: string) =>
   project === "all" ? workers : workers.filter((worker) => worker.project === project);
 
+export const getWorkingNowCount = (workers: ReadonlyArray<Worker>) =>
+  workers.filter(isWorkingNow).length;
+
+export const getJobSourceState = (
+  source: FactoryStatus["sources"]["workers"],
+  capturedAt: number,
+  now: number,
+) => (!source.ok ? "failed" : now - capturedAt > STALE_AFTER_MS ? "stale" : "ready");
+
 const projectName = (status: FactoryStatus, key: string | null) => {
   if (key === null) return null;
   return status.projects.find((project) => project.key === key)?.name ?? key;
@@ -72,13 +81,12 @@ export function JobsPanel({ status, now }: PanelProps) {
   const gt = useGT();
   const [project, setProject] = useState("all");
   const workers = filterJobsByProject(status.workers, project);
-  const workingNow = workers.filter(isWorkingNow).length;
+  const workingNow = getWorkingNowCount(workers);
   const projects = status.projects
     .filter((row) => status.workers.some((worker) => worker.project === row.key))
     .toSorted((a, b) => a.name.localeCompare(b.name));
-  const stale = now - status.capturedAt > STALE_AFTER_MS;
+  const sourceState = getJobSourceState(status.sources.workers, status.capturedAt, now);
   const workersCapped = status.omitted.workers > 0;
-  const workersFailed = !status.sources.workers.ok;
   const stageLabels: Record<JobStage, string> = {
     queued: gt`Queued`,
     building: gt`Building`,
@@ -124,11 +132,11 @@ export function JobsPanel({ status, now }: PanelProps) {
         </p>
       </div>
 
-      {workersFailed ? (
+      {sourceState === "failed" ? (
         <p className="mt-4 border-l-2 border-arch-gold pl-3 text-sm">
           <T>Jobs could not be read</T>
         </p>
-      ) : stale ? (
+      ) : sourceState === "stale" ? (
         <p className="mt-4 border-l-2 border-arch-gold pl-3 text-sm">
           <T>This jobs reading is out of date</T>
         </p>

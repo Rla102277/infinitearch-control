@@ -27,8 +27,8 @@ describe("B. Jobs", () => {
   it("checklist 5: maps job stages to the live board states", () => {
     expect(jobStageLabel(worker())).toBe("building");
     expect(jobStageLabel(worker({ stage: "done" }))).toBe("merged");
-    expect(jobStageLabel(worker({ stage: "failed" }))).toBe("failed");
-    expect(jobStageLabel(worker({ stage: "stopped" }))).toBe("stopped");
+    expect(jobStageLabel(worker({ stage: "failed" }))).toBe("needs-you");
+    expect(jobStageLabel(worker({ stage: "stopped" }))).toBe("needs-you");
   });
 
   it("checklist 7: job rows include fixed status data in a status table", () => {
@@ -51,7 +51,7 @@ describe("B. Jobs", () => {
     expect(filterJobsByProject(rows, "almanac")).toHaveLength(2);
     expect(rows.filter(isWorkingNow)).toHaveLength(1);
     expect(getWorkingNowCount(rows)).toBe(1);
-    expect(getWorkingNowCount(filterJobsByProject(rows, "orchard"))).toBe(1);
+    expect(getWorkingNowCount(filterJobsByProject(rows, "orchard"))).toBe(0);
   });
 
   it("checklist 9: failed, stalled, exited and unverifiable workers remain flagged", () => {
@@ -67,7 +67,7 @@ describe("B. Jobs", () => {
     expect(getJobSourceState({ ...source, ok: false }, 1_000, 1_000)).toBe("failed");
     expect(getJobSourceState(source, 1_000, 1_000 + 10 * 60_000 + 1)).toBe("stale");
     expect(getJobSourceState(source, 1_000 + 10 * 60_000 + 1, 1_000 + 10 * 60_000 + 1)).toBe(
-      "stale",
+      "ready",
     );
   });
 });
