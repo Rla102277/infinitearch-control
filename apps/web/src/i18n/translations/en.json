@@ -22790,6 +22790,77 @@
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
   "f105ebba00bd4f07": "Could not start a review guide",
+  "cd7d3cb16742f8af": [
+    "Items needing your attention: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7c5a3071fb7d9f14": "Nothing needs you",
+  "c3d87682f1e8892c": "Some items are missing because a source could not be read.",
+  "397f77a70cacb4d0": "More jobs may need you because the reading is capped.",
+  "6d911eea80a88d0a": [
+    "Waiting since ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dda9cde6fc17bd20": [
+    "Checked ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "66a2c5194e53910c": [
+    "Started ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "960c52b8d97eea57": [
+    "Updated ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e5b68fefaf995450": [
+    "Project: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3f087393311bea0e": [
+    "Crew: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bcc398c912a52a2a": "View jobs",
+  "4b96998465054217": "Open top-up page",
+  "196fdbad371c6631": "Open item",
+  "f6e1d9358699f3dc": "Blind pick",
+  "c5d1771a84191f08": "Decision",
+  "471f035fedb9dd23": "Sign-in",
+  "c6fa74bfd76f62be": "Top-up",
+  "985e9d5c0d48185d": "Blocked job",
+  "7dbcd3d2f3d21349": [
+    "Choose ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645a494137427f": "Answer saved. The list will update after the next reading.",
+  "7c3a986d34acb9c9": "The answer could not be saved.",
+  "856c6ca853677dd5": "Answering is not available yet.",
+  "2d8772b9284a3873": "Saving answer.",
   "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "2bd26446508bc312": "This machine request no longer exists.",
