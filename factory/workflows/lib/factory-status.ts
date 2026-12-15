@@ -358,10 +358,11 @@ const projectRow = (
   reading: Reading<ReadonlyArray<RawPullRequest>>,
   now: number,
 ) => {
+  const owner = project.repo.split("/")[0]!.toLowerCase();
   const pullRequests = rowsOf(reading)
     .filter(({ number }) => Number.isSafeInteger(number) && number >= 0)
     .map((row) => {
-      const gate = parseLatestGateComment(row.comments);
+      const gate = parseLatestGateComment(row.comments, owner);
       return {
         number: row.number,
         title: scrub(row.title, 120),
@@ -386,22 +387,32 @@ const projectRow = (
                 qa: gate.qa,
               },
             }),
-        listed: row.state === "OPEN" || now - instant(row.mergedAt) <= MERGED_FOR_MS,
+        listed: row.state === "OPEN" || now - instant(row.mergedAt) < MERGED_FOR_MS,
       };
     })
     .filter(({ listed }) => listed)
     .map(({ listed: _, ...row }) => row)
     // Open ones first, then the newest, so a cut list loses the oldest merges.
     .toSorted((a, b) => (b.mergedAt ?? Infinity) - (a.mergedAt ?? Infinity) || b.number - a.number);
-  const days = new Map<string, number>();
+  const counts = new Map<string, number>();
   for (const { mergedAt } of pullRequests.toReversed()) {
-    if (mergedAt !== null) days.set(localDay(mergedAt), (days.get(localDay(mergedAt)) ?? 0) + 1);
+    if (mergedAt !== null)
+      counts.set(localDay(mergedAt), (counts.get(localDay(mergedAt)) ?? 0) + 1);
   }
+  // Calendar dates use the workflow machine's local timezone: today plus 13 preceding local days.
+  const today = new Date(now);
+  today.setHours(12, 0, 0, 0);
+  const days = Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(today);
+    day.setDate(today.getDate() - (13 - index));
+    const key = localDay(day.getTime());
+    return { day: key, count: counts.get(key) ?? 0 };
+  });
   return {
     ...project,
     source: health(reading, now),
     pullRequests,
-    mergesByDay: [...days].map(([day, count]) => ({ day, count })),
+    mergesByDay: days,
   };
 };
 
@@ -447,13 +458,25 @@ const assemble = (input: StatusInput) => {
   const unread = projects.find((project) => !project.source.ok);
   const openPullRequests = projects.flatMap((project) =>
     project.pullRequests
-      .filter((pullRequest) => pullRequest.state === "open")
+      .filter((pullRequest) => pullRequest.state === "open" && !pullRequest.draft)
       .map((pullRequest) => ({
         project: project.key,
         number: pullRequest.number,
         createdAt: pullRequest.createdAt,
         ci: pullRequest.ci,
-        ...(pullRequest.gates === undefined ? {} : { gates: pullRequest.gates }),
+        ...(pullRequest.gates === undefined
+          ? {}
+          : {
+              gates: {
+                ...pullRequest.gates,
+                ...(pullRequest.touchesSpine === undefined
+                  ? {}
+                  : { spine: pullRequest.touchesSpine }),
+                ...(pullRequest.sameFamily === undefined
+                  ? {}
+                  : { sameFamily: pullRequest.sameFamily }),
+              },
+            }),
       })),
   );
   return {
@@ -493,13 +516,36 @@ const fit = (status: ReturnType<typeof assemble>) => {
       name: "pullRequests" as const,
       rows: project.pullRequests as Array<unknown>,
     })),
+    ...(status.mergeQueue === undefined
+      ? []
+      : [{ name: "mergeQueue" as const, rows: status.mergeQueue.entries as Array<unknown> }]),
   ];
   while (bytes(status) > MAX_STATUS_BYTES) {
     const largest = lists.toSorted((a, b) => bytes(b.rows) - bytes(a.rows))[0];
     if (largest === undefined || largest.rows.length === 0) break;
-    status.omitted[largest.name] += largest.rows.splice(
-      Math.floor(largest.rows.length * 0.9),
-    ).length;
+    const removed = largest.rows.splice(Math.floor(largest.rows.length * 0.9));
+    if (largest.name === "mergeQueue") {
+      status.mergeQueue!.omitted = (status.mergeQueue!.omitted ?? 0) + removed.length;
+    } else if (largest.name === "pullRequests") {
+      const queue = status.mergeQueue;
+      if (queue !== undefined) {
+        const kept = queue.entries.filter((entry) =>
+          status.projects.some(
+            (project) =>
+              entry.project === project.key &&
+              project.pullRequests.some((pullRequest) => entry.number === pullRequest.number),
+          ),
+        );
+        const dropped = queue.entries.length - kept.length;
+        if (dropped > 0) {
+          queue.entries.splice(0, queue.entries.length, ...kept);
+          queue.omitted = (queue.omitted ?? 0) + dropped;
+        }
+      }
+      status.omitted[largest.name] += removed.length;
+    } else {
+      status.omitted[largest.name] += removed.length;
+    }
   }
   return status;
 };
@@ -608,8 +654,9 @@ const readRows = async <A = Row>(
   }
 };
 
-const PULL_REQUEST_FIELDS =
+const OPEN_PULL_REQUEST_FIELDS =
   "number,title,state,isDraft,createdAt,mergedAt,headRefName,comments,statusCheckRollup";
+const MERGED_PULL_REQUEST_FIELDS = "number,title,state,isDraft,createdAt,mergedAt,headRefName";
 
 const readPullRequests = async (
   run: Run,
@@ -621,11 +668,19 @@ const readPullRequests = async (
     readRows<RawPullRequest>(
       run,
       "gh",
-      ["pr", "list", "--repo", repo, "--json", PULL_REQUEST_FIELDS, ...args],
+      [
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--json",
+        args.includes("open") ? OPEN_PULL_REQUEST_FIELDS : MERGED_PULL_REQUEST_FIELDS,
+        ...args,
+      ],
       (output) => output,
     );
   const [open, merged] = await Promise.all([
-    list(["--state", "open", "--limit", "200"]),
+    list(["--state", "open", "--limit", "100"]),
     list(["--state", "merged", "--limit", "500", "--search", `merged:>=${since}`]),
   ]);
   if (!open.ok) return open;

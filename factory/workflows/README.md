@@ -18,12 +18,12 @@ Mac whose factory it describes.
    `key` uses letters, digits and `-`. `repo` is `owner/name` on GitHub. One bad entry refuses the
    whole file, and the Factory page says so.
 
-2. Copy the workflow and its helper folder:
+2. Copy the workflow and all helper files beside the desktop app's workflow installation:
 
    ```sh
-   mkdir -p ~/.t3/workflows/lib
-   cp factory/workflows/lib/factory-status.ts ~/.t3/workflows/lib/
-   cp factory/workflows/factory-status.ts ~/.t3/workflows/
+   mkdir -p ~/.infinitearch-factory/workflows/lib
+   cp factory/workflows/lib/factory-status.ts factory/workflows/lib/pr-gates.ts ~/.infinitearch-factory/workflows/lib/
+   cp factory/workflows/factory-status.ts ~/.infinitearch-factory/workflows/
    ```
 
 3. Turn on **Settings > Labs > Workflows**.
@@ -61,3 +61,4 @@ titles and probe text are shortened, and anything that looks like a key is remov
 The Foreman or Integrator posts one exact line on each factory PR:
 `factory-gates: builder=<family> reviewer=<family> verdict=<PASS|FAIL|PENDING> security=<PASS|BLOCK|PENDING|NA> design=<PASS|FAIL|PENDING|NA> qa=<PASS|FAIL|PENDING|NA> spine=<yes|no>`.
 Only the latest matching line is stored. Free text and unknown values are dropped or normalized.
+Verdict, security, design, and QA values are case-sensitive; lowercase forms normalize to pending.

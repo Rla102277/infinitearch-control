@@ -131,7 +131,7 @@ const PullRequest = Schema.Struct({
       verdict: Literals(["pass", "fail", "pending"]),
       security: Literals(["pass", "block", "pending", "not-needed"]),
       design: Literals(["pass", "fail", "pending", "not-needed"]),
-      qa: Literals(["pass", "fail", "pending"]),
+      qa: Literals(["pass", "fail", "pending", "not-needed"]),
     }),
   ),
 });
@@ -164,6 +164,7 @@ const MergeQueue = Schema.Struct({
   state: Literals(["moving", "stopped"]),
   stoppedBecause: NullOr(Text),
   entries: Schema.Array(Schema.Struct({ project: Text, number: Count })),
+  omitted: optionalKey(Count),
 });
 
 const Migration = Schema.Struct({

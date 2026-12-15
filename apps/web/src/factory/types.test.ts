@@ -409,8 +409,30 @@ describe("buildStatus", () => {
       }),
     );
     expect(status.projects[0]?.pullRequests.map((row) => row.number)).toEqual([1, 2]);
-    expect(status.projects[0]?.mergesByDay.map((row) => row.count)).toEqual([1]);
+    expect(status.projects[0]?.mergesByDay).toHaveLength(14);
+    expect(status.projects[0]?.mergesByDay.reduce((sum, row) => sum + row.count, 0)).toBe(1);
+    expect(status.projects[0]?.mergesByDay.map((row) => row.count).at(-2)).toBe(1);
     expect(status.projects[0]?.pullRequests[0]?.wave).toBe(2);
+  });
+
+  it("fills exactly 14 local merge buckets and excludes the 15th day", () => {
+    const merged = (number: number, at: number) =>
+      pullRequest(number, { state: "MERGED", mergedAt: iso(at) });
+    const status = decoded(
+      buildStatus({
+        ...input,
+        pullRequests: new Map([
+          [
+            project.key,
+            reading([merged(2, NOW), merged(3, NOW - 13 * DAY), merged(4, NOW - 14 * DAY)]),
+          ],
+        ]),
+      }),
+    );
+    const buckets = status.projects[0]?.mergesByDay ?? [];
+    expect(buckets).toHaveLength(14);
+    expect(status.projects[0]?.pullRequests.map((row) => row.number)).toEqual([2, 3]);
+    expect(buckets.map((row) => row.count)).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
   });
 
   it("stays within the size limit and says how much it left out", () => {
