@@ -96,8 +96,8 @@ function BakeoffKey({ bakeoff }: { readonly bakeoff: Bakeoff }) {
         {bakeoff.revealedKey.map((entry) => (
           <li key={entry.direction}>
             <p className="font-medium">{entry.direction}</p>
-            <p>a: {entry.a}</p>
-            <p>b: {entry.b}</p>
+            <p>{entry.a}</p>
+            <p>{entry.b}</p>
           </li>
         ))}
       </ul>
@@ -105,6 +105,7 @@ function BakeoffKey({ bakeoff }: { readonly bakeoff: Bakeoff }) {
   );
 }
 
+// Screenshot file names are not collected, so each slot says Not collected until they are.
 function Side({ label }: { readonly label: "A" | "B" }) {
   return (
     <div>
