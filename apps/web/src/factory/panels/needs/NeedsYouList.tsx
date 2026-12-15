@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
-import { answerNeedAction } from "../../actions";
+import { useAnswerNeedAction } from "../../actions";
 import type { PanelProps } from "../types";
 import { needsYouItems, type NeedsYouItem, type NeedsYouKind } from "./needsYouItems";
 
@@ -137,7 +137,7 @@ function kindLabel(kind: NeedsYouKind) {
 }
 
 function ChoiceButtons({ item }: { readonly item: NeedsYouItem }) {
-  const action = answerNeedAction();
+  const action = useAnswerNeedAction();
   const [message, setMessage] = useState<"saved" | "unavailable" | "failed" | null>(null);
 
   const choose = async (answer: string) => {
