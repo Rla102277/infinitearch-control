@@ -218,9 +218,19 @@ const Mac = Schema.Struct({
   label: Text,
   snapshotAt: NullOr(Instant),
   kitCommit: NullOr(Text),
-  installDone: Schema.Boolean,
-  crewsSignedIn: Schema.Array(Text),
+  installDone: NullOr(Schema.Boolean),
+  installVersion: optionalKey(NullOr(Text)),
+  crewsSignedIn: NullOr(Schema.Array(Text)),
   orcaVersion: NullOr(Text),
+  errorCategories: optionalKey(
+    Schema.Struct({
+      kitCommit: NullOr(ErrorCategory),
+      installDone: NullOr(ErrorCategory),
+      installVersion: NullOr(ErrorCategory),
+      crewsSignedIn: NullOr(ErrorCategory),
+      orcaVersion: NullOr(ErrorCategory),
+    }),
+  ),
 });
 
 const FactoryStatus = Schema.Struct({

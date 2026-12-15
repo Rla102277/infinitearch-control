@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  collectParity,
+  compareParity,
+  parseInstallVersion,
+  parseKitCommit,
+  parseOrcaVersion,
+  type ParitySnapshot,
+} from "./parity.ts";
+
+const local = (extra: Partial<ParitySnapshot> = {}): ParitySnapshot => ({
+  label: "Synthetic Local",
+  snapshotAt: 1_800_000_000_000,
+  kitCommit: "a1b2c3d",
+  installDone: true,
+  installVersion: "1.2.3",
+  crewsSignedIn: ["synthetic-claude", "synthetic-grok"],
+  orcaVersion: "2.0.0",
+  errorCategories: {
+    kitCommit: null,
+    installDone: null,
+    installVersion: null,
+    crewsSignedIn: null,
+    orcaVersion: null,
+  },
+  ...extra,
+});
+
+describe("parity parsers", () => {
+  it("keeps only a short hexadecimal kit revision", () => {
+    expect(parseKitCommit("a1b2c3d\n")).toBe("a1b2c3d");
+    expect(parseKitCommit("not a revision")).toBeNull();
+  });
+
+  it("reads Orca output and the built app version without executing the app", () => {
+    expect(parseOrcaVersion("orca 2.4.1\n")).toBe("orca 2.4.1");
+    expect(parseInstallVersion("<key>CFBundleShortVersionString</key><string>1.8.0</string>")).toBe(
+      "1.8.0",
+    );
+    expect(parseInstallVersion("<plist></plist>")).toBeNull();
+  });
+});
+
+describe("collectParity", () => {
+  it("isolates failed command sources and counts capped crews as signed in", async () => {
+    const snapshot = await collectParity({
+      label: "Synthetic Mac",
+      now: 1_800_000_000_000,
+      home: "/synthetic/home",
+      run: async (program) =>
+        program === "git"
+          ? { ok: false, errorCategory: "not-installed" }
+          : { ok: false, errorCategory: "failed" },
+      crews: {
+        ok: true,
+        errorCategory: null,
+        rows: [
+          { id: "synthetic-live", crew: "Synthetic Live", status: "live" },
+          { id: "synthetic-capped", crew: "Synthetic Capped", status: "capped" },
+          { id: "synthetic-sign-in", crew: "Synthetic Sign-in", status: "signin" },
+        ],
+      },
+    });
+
+    expect(snapshot.kitCommit).toBeNull();
+    expect(snapshot.orcaVersion).toBeNull();
+    expect(snapshot.errorCategories.kitCommit).toBe("not-installed");
+    expect(snapshot.errorCategories.orcaVersion).toBe("failed");
+    expect(snapshot.crewsSignedIn).toEqual(["Synthetic Live", "Synthetic Capped"]);
+  });
+});
+
+describe("compareParity", () => {
+  it("reports known differences while leaving unknown values out", () => {
+    const differences = compareParity(local(), [
+      local({
+        label: "Synthetic Air",
+        kitCommit: "b2c3d4e",
+        installDone: false,
+        installVersion: null,
+        crewsSignedIn: ["synthetic-claude"],
+        orcaVersion: "2.1.0",
+      }),
+      local({
+        label: "Synthetic Studio",
+        kitCommit: null,
+        installDone: null,
+        crewsSignedIn: null,
+        orcaVersion: null,
+      }),
+    ]);
+
+    expect(differences).toEqual([
+      {
+        kind: "kit-commit",
+        values: [
+          { mac: "Synthetic Local", value: "a1b2c3d" },
+          { mac: "Synthetic Air", value: "b2c3d4e" },
+        ],
+      },
+      { kind: "install-missing", macs: ["Synthetic Air"] },
+      {
+        kind: "crew-sign-in",
+        crew: "synthetic-grok",
+        signedIn: ["Synthetic Local"],
+        notSignedIn: ["Synthetic Air"],
+      },
+      {
+        kind: "orca-version",
+        values: [
+          { mac: "Synthetic Local", value: "2.0.0" },
+          { mac: "Synthetic Air", value: "2.1.0" },
+        ],
+      },
+    ]);
+  });
+});

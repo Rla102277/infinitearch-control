@@ -6,6 +6,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { collectParity, type ParitySnapshot } from "./parity.ts";
+
 export const MAX_STATUS_BYTES = 64 * 1024;
 export const PROBE_EVERY_MS = 15 * 60_000;
 
@@ -400,6 +402,7 @@ export interface StatusInput {
   readonly runs: Reading<ReadonlyArray<Row>>;
   readonly crews: Crews;
   readonly pullRequests: ReadonlyMap<string, Reading<ReadonlyArray<RawPullRequest>>>;
+  readonly macs?: ReadonlyArray<ParitySnapshot>;
 }
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -446,6 +449,7 @@ const assemble = (input: StatusInput) => {
         input.crews.from === "probe" ? crewRow(row, input.crews.source.at) : keptCrewRow(row),
       ),
     projects,
+    ...(input.macs === undefined ? {} : { macs: input.macs }),
   };
 };
 
@@ -476,7 +480,7 @@ export const buildStatus = (input: StatusInput): Status => fit(assemble(input));
 // Reading the sources
 
 /** What to run. Each is one fixed program, so no source can name another. */
-export type Program = "orca" | "gh" | "probe";
+export type Program = "orca" | "gh" | "probe" | "git";
 type Output = { readonly ok: true; readonly stdout: string } | Failed;
 export type Run = (program: Program, args: ReadonlyArray<string>) => Promise<Output>;
 
@@ -491,6 +495,7 @@ const PROGRAMS: Readonly<
     paths: () => ["/usr/local/bin/orca", "/Applications/Orca.app/Contents/Resources/bin/orca"],
   },
   gh: { timeout: 20_000, paths: () => ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"] },
+  git: { timeout: 20_000, paths: () => ["/usr/bin/git"] },
   probe: {
     // The probe gives each crew 50 seconds and asks them side by side.
     timeout: 75_000,
@@ -671,6 +676,17 @@ export const collectStatus = async (options: {
     readCrews(),
     readAllPullRequests(),
   ]);
+  const parity = await collectParity({
+    label: config.ok ? config.value.mac : "This Mac",
+    now,
+    home,
+    run,
+    crews: {
+      ok: crews.source.ok,
+      errorCategory: crews.source.errorCategory,
+      rows: crews.rows,
+    },
+  });
   return buildStatus({
     now,
     mac: config.ok ? config.value.mac : "This Mac",
@@ -681,6 +697,7 @@ export const collectStatus = async (options: {
     runs,
     crews,
     pullRequests,
+    macs: [parity],
   });
 };
 
