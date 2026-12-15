@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import synthetic from "../fixtures/factory-status.synthetic.json";
 import type { FactoryStatus } from "../types";
-import { deriveAlmanacConditions, deriveWorkingNow } from "./AlmanacHero";
+import {
+  boundTitle,
+  deriveAlmanacConditions,
+  deriveWorkingNow,
+  NEEDS_YOU_TITLE_LIMIT,
+} from "./conditions";
 
 const status = synthetic as unknown as FactoryStatus;
 const completeStatus = {
@@ -17,18 +22,27 @@ describe("Almanac hero", () => {
     );
     expect(deriveAlmanacConditions(completeStatus)).toEqual([
       { kind: "crews-live", count: 1 },
-      { kind: "capped", count: 1 },
+      { kind: "crews-capped", count: 1 },
       { kind: "jobs-building", count: 3 },
-      { kind: "need-you", count: 2 },
     ]);
   });
 
-  it("checklist 8: hides a count when workers were omitted", () => {
-    expect(
-      deriveWorkingNow({
-        ...status,
-        omitted: { ...status.omitted, workers: 1 },
-      }),
-    ).toBeNull();
+  it("checklist 8: working now is unknown, never 0, when workers were omitted", () => {
+    const omitted = { ...status, omitted: { ...status.omitted, workers: 1 } };
+    expect(deriveWorkingNow(omitted)).toBeNull();
+    expect(deriveAlmanacConditions(omitted).at(-1)).toEqual({ kind: "jobs-unknown" });
+  });
+
+  it("checklist 8: working now is unknown when the jobs source is unhealthy", () => {
+    const sources = {
+      ...completeStatus.sources,
+      workers: { ...completeStatus.sources.workers, ok: false },
+    };
+    expect(deriveWorkingNow({ ...completeStatus, sources })).toBeNull();
+  });
+
+  it("checklist 28: bounds a long first Needs you title in the data", () => {
+    expect(boundTitle("x".repeat(500)).length).toBe(NEEDS_YOU_TITLE_LIMIT);
+    expect(boundTitle("short")).toBe("short");
   });
 });

@@ -1,65 +1,65 @@
-import { T, useGT, Var } from "gt-react";
+import { T, Var, plural, part, useGT } from "gt-react";
+import { Fragment } from "react";
 
 import type { FactoryStatus } from "../types";
+import { boundTitle, deriveAlmanacConditions, type AlmanacCondition } from "./conditions";
 
-export function deriveWorkingNow(status: FactoryStatus): number | null {
-  return status.omitted.workers === 0
-    ? status.workers.filter((worker) => worker.stage === "building").length
-    : null;
-}
-
-export type AlmanacCondition =
-  | { readonly kind: "crews-live"; readonly count: number }
-  | { readonly kind: "capped"; readonly count: number }
-  | { readonly kind: "jobs-building"; readonly count: number }
-  | { readonly kind: "need-you"; readonly count: number };
-
-export function deriveAlmanacConditions(status: FactoryStatus): ReadonlyArray<AlmanacCondition> {
-  const conditions: Array<AlmanacCondition> = [];
-  if (status.sources.crews.ok) {
-    const live = status.crews.filter((crew) => crew.state === "live").length;
-    if (live > 0) conditions.push({ kind: "crews-live", count: live });
-    const capped = status.crews.filter((crew) => crew.state === "capped").length;
-    if (capped > 0) conditions.push({ kind: "capped", count: capped });
-  }
-  const building = deriveWorkingNow(status);
-  if (building !== null && building > 0) {
-    conditions.push({ kind: "jobs-building", count: building });
-  }
-  if (status.needsYou !== undefined) {
-    const needsYou = status.needsYou.length;
-    if (needsYou > 0) conditions.push({ kind: "need-you", count: needsYou });
-  }
-  return conditions;
-}
-
-function AlmanacConditionLabel({ condition }: { readonly condition: AlmanacCondition }) {
+function ConditionLabel({ condition }: { readonly condition: AlmanacCondition }) {
+  const gt = useGT();
   switch (condition.kind) {
     case "crews-live":
-      return (
-        <T>
-          <Var>{condition.count}</Var> crews live
-        </T>
-      );
-    case "capped":
-      return (
-        <T>
-          <Var>{condition.count}</Var> capped
-        </T>
-      );
+      return gt`${plural(
+        { count: condition.count },
+        {
+          one: part`${{ count: condition.count }} crew live`,
+          other: part`${{ count: condition.count }} crews live`,
+        },
+      )}`;
+    case "crews-capped":
+      return gt`${plural(
+        { count: condition.count },
+        {
+          one: part`${{ count: condition.count }} crew capped`,
+          other: part`${{ count: condition.count }} crews capped`,
+        },
+      )}`;
     case "jobs-building":
-      return (
-        <T>
-          <Var>{condition.count}</Var> jobs building
-        </T>
-      );
-    case "need-you":
-      return (
-        <T>
-          <Var>{condition.count}</Var> need you
-        </T>
-      );
+      return gt`${plural(
+        { count: condition.count },
+        {
+          one: part`${{ count: condition.count }} job building`,
+          other: part`${{ count: condition.count }} jobs building`,
+        },
+      )}`;
+    case "jobs-unknown":
+      return gt`jobs building: Not collected yet`;
   }
+}
+
+const LINK =
+  "inline-flex min-h-11 items-center underline decoration-arch-gold decoration-2 underline-offset-4 hover:text-arch-gold focus-visible:outline-2 focus-visible:outline-arch-gold";
+
+/** One calm sentence of conditions, built only from counts the data can support. */
+function Conditions({ status }: { readonly status: FactoryStatus }) {
+  const conditions = deriveAlmanacConditions(status);
+  if (
+    conditions.length === 1 &&
+    conditions[0]?.kind === "jobs-building" &&
+    conditions[0].count === 0
+  ) {
+    return <T>All quiet, with 0 jobs building.</T>;
+  }
+  return (
+    <>
+      {conditions.map((condition, index) => (
+        <Fragment key={condition.kind}>
+          {index === 0 ? null : index === conditions.length - 1 ? <T> and </T> : ", "}
+          <ConditionLabel condition={condition} />
+        </Fragment>
+      ))}
+      .
+    </>
+  );
 }
 
 export function AlmanacHero({
@@ -69,50 +69,41 @@ export function AlmanacHero({
   readonly status: FactoryStatus;
   readonly now: number;
 }) {
-  const gt = useGT();
   const date = new Intl.DateTimeFormat("en", {
     weekday: "long",
     month: "long",
     day: "numeric",
     year: "numeric",
   }).format(new Date(now));
-  const workingNow = deriveWorkingNow(status);
-  const conditions = deriveAlmanacConditions(status);
   const needsYou = status.needsYou;
+  const first = needsYou?.[0];
 
   return (
     <header className="border-t-4 border-double border-arch-forest pt-5">
-      <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(0,1fr)_19rem] md:items-end">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-end">
         <div className="min-w-0">
-          <time
-            dateTime={new Date(now).toISOString()}
-            className="block font-arch-display text-5xl leading-tight font-semibold text-balance sm:text-6xl"
-          >
-            {date}
-          </time>
-          {conditions.length > 0 ? (
-            <p className="mt-3 max-w-xl text-base text-pretty">
-              {conditions.map((condition, index) => (
-                <span key={condition.kind}>
-                  {index > 0 ? " · " : null}
-                  <AlmanacConditionLabel condition={condition} />
-                </span>
-              ))}
-            </p>
-          ) : null}
+          <h2 className="font-arch-display text-5xl leading-tight font-semibold text-balance sm:text-6xl">
+            <time dateTime={new Date(now).toISOString()}>{date}</time>
+          </h2>
+          <p className="mt-3 max-w-xl text-base text-pretty">
+            <Conditions status={status} />
+          </p>
         </div>
 
-        <aside
-          aria-label={gt`Needs you`}
-          className="border-t border-arch-gold pt-3 md:border-t-0 md:border-l md:pl-5"
+        <section
+          aria-labelledby="hero-needs-you-heading"
+          className="border-t border-arch-gold pt-3 lg:border-t-0 lg:border-l lg:pl-5"
         >
           <div className="flex items-baseline justify-between gap-4">
-            <h2 className="arch-label text-sm font-medium text-arch-gold">
+            <h2
+              id="hero-needs-you-heading"
+              className="arch-label text-sm font-medium text-arch-gold"
+            >
               <T>Needs you</T>
             </h2>
-            <span className="font-arch-display text-3xl font-semibold tabular-nums">
+            <span className="font-arch-display text-3xl font-semibold">
               {needsYou === undefined ? (
-                <span className="text-sm">
+                <span className="font-arch-body text-sm font-normal">
                   <T>Not collected yet</T>
                 </span>
               ) : (
@@ -120,28 +111,23 @@ export function AlmanacHero({
               )}
             </span>
           </div>
-          {needsYou && needsYou.length > 0 ? (
-            <p className="mt-1 line-clamp-2 text-base font-medium leading-5">
-              {needsYou[0]?.title}
-            </p>
-          ) : needsYou ? (
+          {first === undefined ? null : (
+            <p className="mt-1 text-base font-medium wrap-break-word">{boundTitle(first.title)}</p>
+          )}
+          {needsYou !== undefined && needsYou.length > 1 ? (
+            <a href="#needs-you" className={LINK}>
+              <T>
+                and <Var>{needsYou.length - 1}</Var> more
+              </T>
+            </a>
+          ) : null}
+          {needsYou?.length === 0 ? (
             <p className="mt-1 text-sm text-arch-forest/75">
               <T>Nothing needs you</T>
             </p>
           ) : null}
-        </aside>
+        </section>
       </div>
-
-      <p className="mt-5 border-t border-arch-forest/25 pt-2 text-sm">
-        <span className="arch-label font-medium text-arch-gold">
-          <T>Working now</T>
-        </span>{" "}
-        {workingNow === null ? (
-          <T>Not collected yet</T>
-        ) : (
-          <span className="font-medium tabular-nums">{workingNow}</span>
-        )}
-      </p>
     </header>
   );
 }
