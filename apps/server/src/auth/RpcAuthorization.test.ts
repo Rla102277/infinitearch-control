@@ -26,6 +26,7 @@ import {
   RunId,
   WS_METHODS,
   WsRpcGroup,
+  clientRpcRequiredScopes,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -226,6 +227,27 @@ describe("factory actions", () => {
       expect(done).toEqual([]);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("factory roster RPC permissions", () => {
+  it("allows reads with orchestration read and changes only with orchestration operate", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.factoryRosterRead)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.factoryRosterAdd)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.factoryRosterRemove)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+    expect(clientRpcRequiredScopes(WS_METHODS.factoryRosterRead, {})).toEqual([]);
+    expect(clientRpcRequiredScopes(WS_METHODS.factoryRosterAdd, {})).toEqual([
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.factoryRosterRemove, {})).toEqual([
+      AuthOrchestrationOperateScope,
+    ]);
+  });
 });
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>

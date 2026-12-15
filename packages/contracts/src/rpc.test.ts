@@ -6,6 +6,9 @@ import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.
 import {
   FactoryMessageText,
   FactorySaveForemanThreadInput,
+  FactoryRoster,
+  FactoryRosterAddInput,
+  FactoryRosterRemoveInput,
   FactorySaveSpecInput,
 } from "./factory.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
@@ -15,6 +18,7 @@ const factoryStatusRpc = WsRpcGroup.requests.get(WS_METHODS.factoryStatus);
 if (factoryStatusRpc === undefined) throw new Error("factory.status is not registered");
 const decodeFactoryStatusPayload = Schema.decodeExit(factoryStatusRpc.payloadSchema);
 const decodeFactoryStatusSuccess = Schema.decodeExit(factoryStatusRpc.successSchema);
+const decodeFactoryRosterRemove = Schema.decodeExit(FactoryRosterRemoveInput);
 
 describe("WebSocket RPC contracts", () => {
   it("returns raw factory status text or null", () => {
@@ -47,6 +51,88 @@ describe("WebSocket RPC contracts", () => {
     expect(saves("x".repeat(64 * 1024))).toBe(true);
     // Under the limit in characters, over it in bytes.
     expect(saves("界".repeat(22_000))).toBe(false);
+  });
+
+  it("validates roster input limits and the fixed role list", () => {
+    const decode = Schema.decodeUnknownExit(FactoryRosterAddInput);
+    const valid = {
+      name: "QA",
+      role: "QA",
+      provider: "claudeAgent",
+      model: "claude-opus-5-5",
+    };
+
+    expect(Exit.isSuccess(decode(valid))).toBe(true);
+    expect(Exit.isFailure(decode({ ...valid, name: "   " }))).toBe(true);
+    for (let codePoint = 0; codePoint <= 0x1f; codePoint += 1) {
+      expect(
+        Exit.isFailure(decode({ ...valid, name: `before${String.fromCharCode(codePoint)}after` })),
+      ).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, name: "bad\u007fname" }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...valid, name: "x".repeat(61) }))).toBe(true);
+    for (const provider of ["bad\0provider", "bad\nprovider", "bad\tprovider", "bad provider"]) {
+      expect(Exit.isFailure(decode({ ...valid, provider }))).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, provider: "bad\u007fprovider" }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...valid, provider: "x".repeat(101) }))).toBe(true);
+    for (const model of ["bad\0model", "bad\nmodel", "bad\tmodel", "bad model", "model[1]"]) {
+      expect(Exit.isFailure(decode({ ...valid, model }))).toBe(true);
+    }
+    expect(Exit.isFailure(decode({ ...valid, model: "bad\u007fmodel" }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...valid, model: "x".repeat(101) }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...valid, role: "Designer" }))).toBe(true);
+    expect(Exit.isSuccess(decode({ ...valid, provider: "", model: "" }))).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          ...valid,
+          provider: "opencode-go",
+          model: "gpt-6-luna",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          ...valid,
+          provider: "acpRegistry_glm_agent",
+          model: "vendor:model-v1",
+        }),
+      ),
+    ).toBe(true);
+
+    const decodeRoster = Schema.decodeUnknownExit(FactoryRoster);
+    const seats = Array.from({ length: 40 }, (_, index) => ({
+      ...valid,
+      id: `seat-${index}`,
+    }));
+    expect(Exit.isSuccess(decodeRoster(seats))).toBe(true);
+    expect(Exit.isFailure(decodeRoster([...seats, { ...valid, id: "seat-40" }]))).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decodeRoster([
+          {
+            id: "legacy-seat",
+            name: "Legacy\nname",
+            role: "Junior",
+            provider: "old provider [retained]",
+            model: "custom model [legacy]",
+          },
+        ]),
+      ),
+    ).toBe(true);
+    expect(Exit.isFailure(decodeFactoryRosterRemove({ id: "seat\0id" }))).toBe(true);
+  });
+
+  it("registers the three saved-roster RPC methods", () => {
+    for (const tag of [
+      WS_METHODS.factoryRosterRead,
+      WS_METHODS.factoryRosterAdd,
+      WS_METHODS.factoryRosterRemove,
+    ]) {
+      expect(WsRpcGroup.requests.has(tag)).toBe(true);
+    }
   });
 
   it("only accepts asset and upload URLs on their own server routes", () => {

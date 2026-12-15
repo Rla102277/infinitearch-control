@@ -8,8 +8,25 @@ export const FactoryStatusResult = Schema.NullOr(Schema.String);
 
 const FACTORY_SPEC_MAX_BYTES = 64 * 1024;
 const FACTORY_MESSAGE_MAX_CHARS = 4_000;
+const FACTORY_SEAT_NAME_MAX_CHARS = 60;
+const FACTORY_SEAT_VALUE_MAX_CHARS = 100;
+export const FACTORY_ROSTER_MAX_SEATS = 40;
 
 const Key = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100));
+const withoutNul = Schema.makeFilter((text: string) => !text.includes("\0"), {
+  expected: "text without NUL characters",
+});
+const RosterKey = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100), withoutNul);
+const noControlCharacters = (text: string) => !/[\u0000-\u001f\u007f]/.test(text);
+const isRosterName = Schema.makeFilter(
+  (name: string) => name.trim() !== "" && noControlCharacters(name),
+  { expected: "a nonblank name without control characters" },
+);
+const isProviderModelId = Schema.makeFilter(
+  (value: string) =>
+    value === "" || (noControlCharacters(value) && /^[A-Za-z0-9][A-Za-z0-9._:/@_-]*$/.test(value)),
+  { expected: "an empty value or provider/model id using ASCII letters, numbers, . _ : / @ -" },
+);
 const isWritten = Schema.makeFilter(
   // A program argument ends at a NUL, so text that holds one cannot be passed on whole.
   (text: string) => text.trim() !== "" && !text.includes("\0"),
@@ -66,6 +83,75 @@ export const FactorySaveSpecInput = Schema.Struct({
   ),
 });
 export type FactorySaveSpecInput = typeof FactorySaveSpecInput.Type;
+
+export const FactoryRosterRoles = [
+  "CTO",
+  "PM",
+  "Foreman",
+  "Security",
+  "Design lead",
+  "QA",
+  "Reviewer",
+  "Integrator",
+  "Senior",
+  "Junior",
+] as const;
+
+export const FactoryRosterRole = Schema.Literals(FactoryRosterRoles);
+export type FactoryRosterRole = typeof FactoryRosterRole.Type;
+
+const StoredSeatName = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_NAME_MAX_CHARS));
+const StoredSeatValue = Schema.String.check(Schema.isMaxLength(FACTORY_SEAT_VALUE_MAX_CHARS));
+const AddSeatName = Schema.String.check(
+  Schema.isMaxLength(FACTORY_SEAT_NAME_MAX_CHARS),
+  isRosterName,
+);
+const AddSeatValue = Schema.String.check(
+  Schema.isMaxLength(FACTORY_SEAT_VALUE_MAX_CHARS),
+  isProviderModelId,
+);
+
+export const FactoryRosterSeat = Schema.Struct({
+  id: RosterKey,
+  name: StoredSeatName,
+  role: FactoryRosterRole,
+  provider: StoredSeatValue,
+  model: StoredSeatValue,
+});
+export type FactoryRosterSeat = typeof FactoryRosterSeat.Type;
+
+export const FactoryRoster = Schema.Array(FactoryRosterSeat).check(
+  Schema.isMaxLength(FACTORY_ROSTER_MAX_SEATS),
+);
+export type FactoryRoster = typeof FactoryRoster.Type;
+
+export const FactoryRosterReadInput = Schema.Struct({});
+
+export const FactoryRosterAddInput = Schema.Struct({
+  name: AddSeatName,
+  role: FactoryRosterRole,
+  provider: AddSeatValue,
+  model: AddSeatValue,
+});
+export type FactoryRosterAddInput = typeof FactoryRosterAddInput.Type;
+
+export const FactoryRosterRemoveInput = Schema.Struct({ id: RosterKey });
+export type FactoryRosterRemoveInput = typeof FactoryRosterRemoveInput.Type;
+
+const FACTORY_ROSTER_PROBLEMS = {
+  full: "The factory roster already has 40 seats.",
+  "not-found": "That seat is no longer in the factory roster.",
+  failed: "The factory roster could not be changed.",
+} as const;
+
+export class FactoryRosterError extends Schema.TaggedError<FactoryRosterError>()(
+  "FactoryRosterError",
+  { reason: Schema.Literals(["full", "not-found", "failed"]) },
+) {
+  override get message(): string {
+    return FACTORY_ROSTER_PROBLEMS[this.reason];
+  }
+}
 
 const FACTORY_ACTION_PROBLEMS = {
   "not-current": "That is not in the factory's current status.",

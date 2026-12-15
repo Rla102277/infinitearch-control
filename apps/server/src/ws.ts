@@ -170,6 +170,7 @@ import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as FactoryActions from "./factory/FactoryActions.ts";
+import * as FactoryRoster from "./factory/FactoryRoster.ts";
 import * as FactoryStatus from "./factory/FactoryStatus.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
@@ -3362,6 +3363,7 @@ const layerWsRpc = (
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         const factoryStatus = yield* FactoryStatus.FactoryStatus;
         const factoryActions = yield* FactoryActions.FactoryActions;
+        const factoryRoster = yield* FactoryRoster.FactoryRoster;
         // The service's messages are built from its own attributes, so they are safe to send.
         const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
           new WorkflowRequestError({ message: error.message });
@@ -3909,6 +3911,9 @@ const layerWsRpc = (
           [WS_METHODS.factoryStatus]: (_input) => factoryStatus.read(),
           [WS_METHODS.factoryForemanThreads]: (_input) => factoryActions.foremanThreads(),
           [WS_METHODS.factorySaveForemanThread]: (input) => factoryActions.saveForemanThread(input),
+          [WS_METHODS.factoryRosterRead]: (_input) => factoryRoster.read(),
+          [WS_METHODS.factoryRosterAdd]: (input) => factoryRoster.add(input),
+          [WS_METHODS.factoryRosterRemove]: (input) => factoryRoster.remove(input),
           [WS_METHODS.factoryCheckNow]: (_input) => factoryActions.checkNow(),
           [WS_METHODS.factoryAnswerNeed]: (input) => factoryActions.answerNeed(input),
           [WS_METHODS.factorySaveSpec]: (input) => factoryActions.saveSpec(input),

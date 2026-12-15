@@ -94,6 +94,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.factoryRosterAdd]: AuthOrchestrationOperateScope,
+  [WS_METHODS.factoryRosterRemove]: AuthOrchestrationOperateScope,
   // Each tells the factory's agents what to do next, or runs a program on this Mac.
   [WS_METHODS.factorySaveForemanThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.factoryCheckNow]: AuthOrchestrationOperateScope,
