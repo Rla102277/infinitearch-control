@@ -53,6 +53,18 @@ export const readFactoryStatusText = (text: string | null): FactoryReading => {
   });
 };
 
+export const resolveFactoryStatusReading = (status: {
+  readonly data: string | null;
+  readonly error: string | null;
+  readonly isSuccess: boolean;
+}): FactoryReading => {
+  if (status.data === null) {
+    if (status.isSuccess) return { state: "empty" };
+    return { state: status.error === null ? "waiting" : "failed" };
+  }
+  return readFactoryStatusText(status.data);
+};
+
 /** The status document on this Mac, or on the connected one where the app has no server of its own. */
 export function useFactoryReading(): {
   readonly reading: FactoryReading;
@@ -71,11 +83,7 @@ export function useFactoryReading(): {
   );
   const reading = ((): FactoryReading => {
     if (environmentId === null) return { state: "waiting" };
-    if (status.data === null) {
-      if (status.isSuccess) return { state: "empty" };
-      return { state: status.error === null ? "waiting" : "failed" };
-    }
-    const read = readFactoryStatusText(status.data);
+    const read = resolveFactoryStatusReading(status);
     return read.state === "ready" ? { ...read, refreshFailed: status.error !== null } : read;
   })();
   return { reading, refresh: status.refresh };

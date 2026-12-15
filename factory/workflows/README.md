@@ -18,13 +18,16 @@ Mac whose factory it describes.
    `key` uses letters, digits and `-`. `repo` is `owner/name` on GitHub. One bad entry refuses the
    whole file, and the Factory page says so.
 
-2. Copy the workflow and its helper folder into the app's own workflow data folder:
+2. Copy the workflow and its helper folder into the Infinite Arch Factory desktop app's own workflow
+   data folder. The app identity change sets this folder to `~/.infinitearch-factory/workflows`:
 
    ```sh
    mkdir -p ~/.infinitearch-factory/workflows/lib
    cp factory/workflows/lib/factory-status.ts ~/.infinitearch-factory/workflows/lib/
    cp factory/workflows/factory-status.ts ~/.infinitearch-factory/workflows/
    ```
+
+   A plain `t3` server uses `~/.t3/workflows` unless `T3CODE_HOME` or `T3CODE_WORKFLOWS` is set.
 
 3. Turn on **Labs > Workflows** in Settings.
 

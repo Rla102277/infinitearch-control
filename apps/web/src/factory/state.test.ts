@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { readFactoryStatusText } from "./state";
+import { readFactoryStatusText, resolveFactoryStatusReading } from "./state";
 
 describe("readFactoryStatusText", () => {
   it("maps no stored row to empty", () => {
@@ -15,5 +15,15 @@ describe("readFactoryStatusText", () => {
     };
     const reading = readFactoryStatusText(JSON.stringify(status));
     expect(reading.state).toBe("unreadable");
+  });
+
+  it("maps an RPC failure to failed instead of empty", () => {
+    expect(
+      resolveFactoryStatusReading({
+        data: null,
+        error: "database locked",
+        isSuccess: false,
+      }),
+    ).toEqual({ state: "failed" });
   });
 });

@@ -67,3 +67,44 @@ it.effect("returns null instead of a defect when the workflow store table is mis
     false,
   ),
 );
+
+it.effect(
+  "returns null for an oversized stored value and returns a value just below the limit",
+  () =>
+    withStatus(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const status = yield* FactoryStatus.FactoryStatus;
+        const justUnder = "x".repeat(64 * 1024 - 1);
+        yield* sql`
+        INSERT INTO workflow_store (key, value_json, updated_at)
+        VALUES ('factory.status', ${justUnder}, '2026-12-15T12:00:00.000Z')
+      `;
+        assert.equal(yield* status.read(), justUnder);
+        const oversized = "x".repeat(64 * 1024 + 1);
+        yield* sql`
+        UPDATE workflow_store
+        SET value_json = ${oversized}
+        WHERE key = 'factory.status'
+      `;
+        assert.equal(yield* status.read(), null);
+      }),
+      true,
+    ),
+);
+
+it.effect("surfaces a workflow store read failure that is not a missing table", () =>
+  withStatus(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP TABLE workflow_store`;
+      yield* sql`
+        CREATE VIEW workflow_store AS
+        SELECT value_json FROM missing_factory_read_dependency
+      `;
+      const status = yield* FactoryStatus.FactoryStatus;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(status.read())));
+    }),
+    true,
+  ),
+);
