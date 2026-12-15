@@ -324,7 +324,9 @@ const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argum
   return text;
 });
 
-const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (tools: ThreadTools) {
+export const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (
+  tools: ThreadTools,
+) {
   const projects: Array<(typeof ProjectListResult.Type)["projects"][number]> = [];
   let cursor: number | null = 0;
   while (cursor !== null) {
@@ -1003,6 +1005,21 @@ const threadListCommand = Command.make("list", {
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
     Flag.withDefault("."),
   ),
+  allProjects: Flag.Boolean("all-projects").pipe(
+    Flag.withDescription("List the threads of every project instead of one."),
+    Flag.withDefault(false),
+  ),
+  subagents: Flag.Boolean("subagents").pipe(
+    Flag.withDescription("Include subagent threads, which are left out by default."),
+    Flag.withDefault(false),
+  ),
+  detail: Flag.Int("detail").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    Flag.withDescription(
+      "With --json, add the branch, worktree, pending answers and last assistant message of this many of the most recently updated threads.",
+    ),
+    Flag.optional,
+  ),
   json: jsonFlag,
 }).pipe(
   Command.withDescription("List a project's threads, newest first."),
@@ -1010,22 +1027,55 @@ const threadListCommand = Command.make("list", {
     withThreadTools(
       flags,
       Effect.fn("cli.thread.list")(function* (tools) {
-        const project = yield* resolveProject(tools, flags.project);
+        const target = flags.allProjects
+          ? { allProjects: true }
+          : { projectId: (yield* resolveProject(tools, flags.project)).id };
         const threads: Array<OrchestratorMcpThreadListItem> = [];
         let cursor: number | null = 0;
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "t3_thread_list",
-            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
+            { ...target, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
           threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+            ...page.threads.filter(
+              (thread) => flags.subagents || thread.relationshipToParent !== "subagent",
+            ),
           );
           cursor = page.nextCursor;
         }
         if (flags.json) {
-          return yield* printJson(threads);
+          const newest = Option.match(flags.detail, {
+            onNone: () => [],
+            onSome: (count) =>
+              threads.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, count),
+          });
+          const details = yield* Effect.forEach(newest, (item) =>
+            readLatestMessages(tools, item.threadId, 4).pipe(
+              Effect.map(({ thread, messages }) => ({
+                threadId: item.threadId,
+                branch: thread.branch,
+                worktreePath: thread.worktreePath,
+                pendingRequestCount: thread.pendingRequestCount,
+                lastAssistantMessage:
+                  messages.findLast((message) => message.type === "assistant_message")?.text ??
+                  null,
+              })),
+              Effect.option,
+            ),
+          );
+          const byThread = new Map(
+            details.flatMap((detail) =>
+              Option.match(detail, {
+                onNone: () => [],
+                onSome: ({ threadId, ...rest }) => [[threadId, rest] as const],
+              }),
+            ),
+          );
+          return yield* printJson(
+            threads.map((thread) => ({ ...thread, ...byThread.get(thread.threadId) })),
+          );
         }
         for (const thread of threads) {
           const status = thread.waitingForInput === true ? "needs input" : thread.status;
