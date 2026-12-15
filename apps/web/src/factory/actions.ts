@@ -11,6 +11,8 @@ import {
   type FactoryAnswerNeedInput,
   type FactoryForemanThread,
   type FactorySaveForemanThreadInput,
+  type FactoryRosterAddInput,
+  type FactoryRosterRemoveInput,
   type FactorySaveSpecInput,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -32,6 +34,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { type ForemanSendResult, sendToForeman } from "./panels/foreman/send";
 import { useFactoryReading } from "./state";
+import * as factoryRosterRpc from "./rpc/roster";
 
 /** The only writes the Factory page makes. Each hook returns the same shape. */
 export type ActionResult =
@@ -80,9 +83,11 @@ const saveSpec = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.factorySaveSpec,
   concurrency,
 });
+const addRosterSeat = factoryRosterRpc.add;
+const removeRosterSeat = factoryRosterRpc.remove;
 
 /** The Mac whose status `useFactoryReading` shows. */
-function useFactoryEnvironmentId(): EnvironmentId | null {
+export function useFactoryEnvironmentId(): EnvironmentId | null {
   const primaryId = usePrimaryEnvironmentId();
   const connectedIds = useConnectedEnvironmentIds();
   return primaryId ?? connectedIds[0] ?? null;
@@ -197,3 +202,9 @@ export const useAnswerNeedAction = (): FactoryAction<FactoryAnswerNeedInput> =>
 /** Save a spec for a project, in the house format. */
 export const useSaveSpecAction = (): FactoryAction<FactorySaveSpecInput> =>
   useFactoryAction(saveSpec);
+
+export const useFactoryRosterAddAction = (): FactoryAction<FactoryRosterAddInput> =>
+  useFactoryAction(addRosterSeat);
+
+export const useFactoryRosterRemoveAction = (): FactoryAction<FactoryRosterRemoveInput> =>
+  useFactoryAction(removeRosterSeat);

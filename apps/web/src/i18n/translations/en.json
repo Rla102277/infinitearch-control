@@ -22768,6 +22768,10 @@
   "c81504cbc8e3dace": "Send this spec to Foreman?",
   "c97a2b96eda04f28": "The first line is fixed. Nothing is sent until you confirm.",
   "e3fad759edcee965": "Confirm send",
+  "a56c78f9b7c5a557": "Team org chart",
+  "00b87e2f4a1ed369": ["Reports to ", ["name"]],
+  "40c3b08920294fa8": "Choose provider and model",
+  "fab75ca98f960aed": ["Seat ", ["name"]],
   "cd7d3cb16742f8af": [
     "Items needing your attention: ",
     {
@@ -22893,11 +22897,50 @@
   "8907d446583af70b": "No specs yet. Drafts and sent specs appear here once a project is listed.",
   "aeb3e97bdc42aa73": "Team",
   "886eda8ce0d5b4f0": "No seats yet. Seats appear here once the team roster is saved.",
-  "ab6786757e61c20b": "The team roster has no seats. Seats appear here once one is added to it.",
+  "3344c71f18f4a77a": "Reading the saved roster",
+  "52a7da1fff5ee37e": "The saved roster could not be read. Reload the page to try again.",
+  "93441bd99ad3771c": "No employees yet. Add the first seat below.",
   "c2eb583543387106": "Teammates and subagents",
+  "0c0a2ee2940d23ba": "Add an employee",
+  "e9e20bea98d2d031": "Seat name",
+  "882899ce03a4baa3": "Role",
+  "e74cc699b1df9f1c": "Provider and model",
+  "dab1607c14cbd7c4": "Not set",
+  "d09a1cf29409d63c": "Choose a provider and model before adding.",
+  "1b4de7f21d8eacda": "Enter a seat name.",
+  "efb2219cfa941202": "Roster editing is unavailable for this connection.",
+  "9fbdac495d056a7a": "Could not save this roster change. Try again.",
+  "dc8e650b2ee3bda5": "Employee added to the roster.",
+  "30a9d93378cf0721": "Employee removed from the roster.",
+  "12c1df4ed3fd69c2": [
+    "The roster has ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " seats. Remove a seat to make room."
+  ],
+  "de0a342494ee3848": "Adding employee…",
+  "5d6b251d7d1c4959": "Add employee",
   "e29d54239288a4ee": "Busy",
   "26ebf66d1cef18d6": "Idle",
-  "7c40f202371a9d4c": "Crew",
+  "db39824d700fd3a6": [
+    "Remove ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b0c711b09c368ca6": [
+    "Remove ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " from the roster? This does not delete or stop any threads, workers, or work."
+  ],
+  "c21498bb7e6c81a5": "Removing employee…",
+  "fc07d5ba6f172109": "Confirm removal",
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
   "b10c32722fb81062": ["Slide ", ["number"]],

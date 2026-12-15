@@ -525,6 +525,11 @@ import {
   FactoryForemanThreadsInput,
   FactoryForemanThreadsResult,
   FactorySaveForemanThreadInput,
+  FactoryRoster,
+  FactoryRosterAddInput,
+  FactoryRosterError,
+  FactoryRosterReadInput,
+  FactoryRosterRemoveInput,
   FactorySaveSpecInput,
   FactoryStatusInput,
   FactoryStatusResult,
@@ -544,6 +549,9 @@ export const WS_METHODS = {
   factoryStatus: "factory.status",
   factoryForemanThreads: "factory.foremanThreads",
   factorySaveForemanThread: "factory.saveForemanThread",
+  factoryRosterRead: "factory.roster.read",
+  factoryRosterAdd: "factory.roster.add",
+  factoryRosterRemove: "factory.roster.remove",
   factoryCheckNow: "factory.checkNow",
   factoryAnswerNeed: "factory.answerNeed",
   factorySaveSpec: "factory.saveSpec",
@@ -2734,6 +2742,24 @@ const WsFactorySaveForemanThreadRpc = Rpc.make(WS_METHODS.factorySaveForemanThre
   error: Schema.Union([FactoryActionError, EnvironmentAuthorizationError]),
 });
 
+const WsFactoryRosterReadRpc = Rpc.make(WS_METHODS.factoryRosterRead, {
+  payload: FactoryRosterReadInput,
+  success: FactoryRoster,
+  error: Schema.Union([FactoryRosterError, EnvironmentAuthorizationError]),
+});
+
+const WsFactoryRosterAddRpc = Rpc.make(WS_METHODS.factoryRosterAdd, {
+  payload: FactoryRosterAddInput,
+  success: FactoryRoster,
+  error: Schema.Union([FactoryRosterError, EnvironmentAuthorizationError]),
+});
+
+const WsFactoryRosterRemoveRpc = Rpc.make(WS_METHODS.factoryRosterRemove, {
+  payload: FactoryRosterRemoveInput,
+  success: FactoryRoster,
+  error: Schema.Union([FactoryRosterError, EnvironmentAuthorizationError]),
+});
+
 const WsFactoryCheckNowRpc = Rpc.make(WS_METHODS.factoryCheckNow, {
   payload: FactoryCheckNowInput,
   error: Schema.Union([FactoryActionError, EnvironmentAuthorizationError]),
@@ -2758,6 +2784,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsFactoryStatusRpc,
   WsFactoryForemanThreadsRpc,
   WsFactorySaveForemanThreadRpc,
+  WsFactoryRosterReadRpc,
+  WsFactoryRosterAddRpc,
+  WsFactoryRosterRemoveRpc,
   WsFactoryCheckNowRpc,
   WsFactoryAnswerNeedRpc,
   WsFactorySaveSpecRpc,
