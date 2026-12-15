@@ -73,7 +73,7 @@ const workerActive = (stage: string) => WORKER_ACTIVE_STAGES.includes(stage);
  * name says nothing about a seat.
  */
 export const seatIdFromTitle = (title: string): string | null => {
-  const role = title.split(":")[0].trim().toLowerCase();
+  const role = (title.split(":")[0] ?? "").trim().toLowerCase();
   if (role === "") return null;
   const senior = /^senior\s+(\d{1,2})\b/.exec(role);
   if (senior) return `senior-${Number(senior[1])}`;

@@ -28,13 +28,15 @@ export interface TeamChart {
   readonly collected: boolean;
   readonly seats: readonly TeamSeat[];
   /** Parents that hold no seat but still have teammates under them. */
-  readonly extraParents: ReadonlyArray<{ readonly parent: TeamChild; readonly children: readonly TeamChild[] }>;
+  readonly extraParents: ReadonlyArray<{
+    readonly parent: TeamChild;
+    readonly children: readonly TeamChild[];
+  }>;
   /** True when a parent or child link could not be collected, so the page says so. */
   readonly parentChildMissing: boolean;
 }
 
 type Agent = FactoryStatus["agents"][number];
-type Worker = FactoryStatus["workers"][number];
 
 const childOf = (agent: Agent): TeamChild => ({
   key: agent.key,
@@ -77,11 +79,7 @@ export const buildTeamChart = (status: FactoryStatus): TeamChart => {
     const worker = seat.workerKey === null ? undefined : workersByKey.get(seat.workerKey);
     const busy = seat.agentKey !== null || seat.workerKey !== null;
     const holder = agent?.title ?? null;
-    const job = agent
-      ? jobOf(agent)
-      : worker
-        ? jobOf(worker, worker.branch)
-        : null;
+    const job = agent ? jobOf(agent) : worker ? jobOf(worker, worker.branch) : null;
     const note = agent?.lastAssistantMessage ?? worker?.lastMessage ?? null;
     return {
       id: seat.id,
@@ -109,7 +107,9 @@ export const buildTeamChart = (status: FactoryStatus): TeamChart => {
 
   const parentChildMissing =
     !status.sources.agents.ok ||
-    status.agents.some((agent) => agent.parentKey !== undefined && !agentsByKey.has(agent.parentKey));
+    status.agents.some(
+      (agent) => agent.parentKey !== undefined && !agentsByKey.has(agent.parentKey),
+    );
 
   return { collected: true, seats: teamSeats, extraParents, parentChildMissing };
 };

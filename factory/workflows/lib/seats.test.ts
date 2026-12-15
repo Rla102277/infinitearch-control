@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveSeats, seatIdFromTitle, type SeatAgentRow, type SeatWorkerRow } from "./seats";
+import { deriveSeats, seatIdFromTitle, type SeatAgentRow, type SeatWorkerRow } from "./seats.ts";
 
 const agent = (extra: Partial<SeatAgentRow> & { title: string }): SeatAgentRow => ({
   key: `agent-${extra.title}`,
@@ -123,7 +123,7 @@ describe("deriveSeats", () => {
   });
 
   it("falls back to the home crew and model when the holder has none", () => {
-    const seats = deriveSeats([agent({ title: "cto", crew: null, model: undefined })], []);
+    const seats = deriveSeats([{ key: "a-cto", title: "cto", crew: null, state: "working" }], []);
     expect(seatOf(seats, "cto")).toMatchObject({ crew: "claude", model: "Opus" });
   });
 

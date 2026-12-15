@@ -66,14 +66,16 @@ const seats: ReadonlyArray<Seat> = [
 
 const statusWith = (
   agents: ReadonlyArray<Agent>,
-  withSeats: ReadonlyArray<Seat> | undefined = seats,
-): FactoryStatus =>
-  ({
-    ...fixture,
+  withSeats: ReadonlyArray<Seat> | null = seats,
+): FactoryStatus => {
+  const { seats: _fixtureSeats, ...rest } = fixture;
+  return {
+    ...rest,
     agents,
     workers: [],
-    ...(withSeats === undefined ? {} : { seats: withSeats }),
-  }) as FactoryStatus;
+    ...(withSeats === null ? {} : { seats: withSeats }),
+  } as FactoryStatus;
+};
 
 const seatRow = (screen: Awaited<ReturnType<typeof render>>, name: string) =>
   screen.getByRole("listitem").filter({ hasText: name });
@@ -89,10 +91,11 @@ describe("Team panel", () => {
     await expect.element(seatRow(screen, "Foreman").getByText("Busy")).toBeInTheDocument();
     await expect.element(seatRow(screen, "Senior 1").getByText("Busy")).toBeInTheDocument();
     await expect.element(seatRow(screen, "CTO").getByText("Idle")).toBeInTheDocument();
+  });
 
-    // No seats collected at all is an empty state, not an error.
-    await screen.rerender(
-      <TeamPanel status={statusWith([], undefined)} now={fixture.capturedAt} />,
+  it("checklist 15: no collected seats is an empty state, not an error", async () => {
+    await using screen = await render(
+      <TeamPanel status={statusWith([], null)} now={fixture.capturedAt} />,
     );
     await expect.element(screen.getByText("Not collected yet")).toBeInTheDocument();
   });
@@ -105,7 +108,7 @@ describe("Team panel", () => {
     const senior = seatRow(screen, "Senior 1");
     await expect.element(senior.getByText("grok")).toBeInTheDocument();
     await expect.element(senior.getByText("grok-build-1")).toBeInTheDocument();
-    await expect.element(senior.getByText("synthetic-almanac / ledger-panel")).toBeInTheDocument();
+    await expect.element(senior.getByText(/synthetic-almanac \/ ledger-panel/)).toBeInTheDocument();
 
     // An idle seat keeps its home crew and model where the spec names them.
     const cto = seatRow(screen, "CTO");

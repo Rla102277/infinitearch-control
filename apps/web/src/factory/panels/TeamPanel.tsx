@@ -22,7 +22,7 @@ export function TeamPanel({ status }: PanelProps) {
             {chart.extraParents.map(({ parent, children }) => (
               <li key={parent.key} className="border-b border-arch-forest/25 py-3 last:border-b-0">
                 <ParentHead title={parent.title} />
-                <ChildList children={children} />
+                <ChildList items={children} />
               </li>
             ))}
           </ul>
@@ -56,12 +56,12 @@ function SeatRow({ seat }: { readonly seat: TeamSeat }) {
         <span className="arch-label text-arch-forest/75">
           <T>Crew</T>
         </span>{" "}
-        {seat.crew ?? <T>Not collected yet</T>}
+        <span>{seat.crew ?? <T>Not collected yet</T>}</span>
         <span className="mx-2 text-arch-forest/40">·</span>
         <span className="arch-label text-arch-forest/75">
           <T>Model</T>
         </span>{" "}
-        {seat.model ?? <T>Not collected yet</T>}
+        <span>{seat.model ?? <T>Not collected yet</T>}</span>
       </p>
       {seat.busy ? (
         <p className="mt-1 text-sm text-arch-forest/75">
@@ -71,7 +71,7 @@ function SeatRow({ seat }: { readonly seat: TeamSeat }) {
       {seat.note !== null ? (
         <p className="mt-1 text-sm italic text-arch-forest/60">{seat.note}</p>
       ) : null}
-      <ChildList children={seat.children} />
+      <ChildList items={seat.children} />
     </li>
   );
 }
@@ -80,11 +80,11 @@ function ParentHead({ title }: { readonly title: string }) {
   return <h3 className="arch-label text-base font-medium">{title}</h3>;
 }
 
-function ChildList({ children }: { readonly children: readonly TeamChild[] }) {
-  if (children.length === 0) return null;
+function ChildList({ items }: { readonly items: readonly TeamChild[] }) {
+  if (items.length === 0) return null;
   return (
     <ul className="mt-2 space-y-1 border-l-2 border-arch-gold/60 pl-3" role="list">
-      {children.map((child) => (
+      {items.map((child) => (
         <li key={child.key} className="text-sm">
           <span className="font-medium">{child.title}</span>
           {child.crew !== null || child.model !== null ? (
