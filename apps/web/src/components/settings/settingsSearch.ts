@@ -370,20 +370,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "color-scheme",
-    title: msg("Color scheme"),
-    to: "/settings/appearance",
-    searchTerms: [msg("appearance light dark system mode")],
-    targetId: "appearance",
-  },
-  {
-    id: "theme",
-    title: msg("Themes"),
-    to: "/settings/appearance",
-    searchTerms: [msg("appearance colors palette custom import")],
-    targetId: "appearance",
-  },
-  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),
@@ -1405,7 +1391,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in Infinite Arch Factory"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,

@@ -4,7 +4,9 @@ export function formatAppDisplayName(input: {
   readonly baseName: string;
   readonly stageLabel: string;
 }): string {
-  if (input.stageLabel.trim().toLowerCase() === "latest") {
+  // The shipped Factory is the only release channel, so it carries no stage suffix.
+  const stage = input.stageLabel.trim().toLowerCase();
+  if (stage === "latest" || stage === "beta") {
     return input.baseName;
   }
 

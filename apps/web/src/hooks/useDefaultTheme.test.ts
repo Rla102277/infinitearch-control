@@ -114,11 +114,11 @@ describe("adopting both defaults together", () => {
 
   it.each([
     {
-      name: "a newer single-appearance theme keeps its mode",
+      name: "a server default dark theme cannot make the app dark",
       defaultTheme: "nightfall",
       defaultAppearance: "light" as const,
       defaultAppearanceSetAt: "2026-11-13T09:00:00.000Z",
-      expected: { theme: "nightfall", appearanceMode: "dark" },
+      expected: { theme: "light", appearanceMode: "light" },
     },
   ])("$name", ({ expected, name: _name, ...defaults }) => {
     expect(adopt({ ...defaults, defaultThemeSetAt: "2026-11-13T10:00:00.000Z" })).toEqual(expected);
