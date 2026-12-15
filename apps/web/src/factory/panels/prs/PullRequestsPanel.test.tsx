@@ -76,7 +76,9 @@ describe("PullRequestsPanel", () => {
     expect(out).toContain("Studio runner");
     expect(out).toContain("Online");
     expect(out).toContain("Local check");
-    expect(out).toContain("Passing");
+    expect(out).toContain("Failing");
+    expect(out).toContain("Running");
+    expect(out).toContain('<dd class="">Pass</dd>');
     expect(html(without("runner"))).toContain("Not collected yet");
   });
 
