@@ -94,6 +94,57 @@ it.effect(
     ),
 );
 
+it.effect("uses UTF-8 bytes when checking the stored factory status size", () =>
+  withStatus(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const status = yield* FactoryStatus.FactoryStatus;
+      const underByteCount = 64 * 1024 - 1;
+      const underCharacterCount = Math.floor(underByteCount / 3);
+      const multibyte = "界".repeat(underCharacterCount);
+      assert.equal(Buffer.byteLength(multibyte, "utf8"), underCharacterCount * 3);
+      assert.isBelow(multibyte.length, 64 * 1024);
+      yield* sql`
+        INSERT INTO workflow_store (key, value_json, updated_at)
+        VALUES ('factory.status', ${multibyte}, '2026-12-15T12:00:00.000Z')
+      `;
+      assert.equal(yield* status.read(), multibyte);
+
+      const overInBytes = "界".repeat((64 * 1024) / 3 + 1);
+      yield* sql`
+        UPDATE workflow_store
+        SET value_json = ${overInBytes}
+        WHERE key = 'factory.status'
+      `;
+      assert.equal(yield* status.read(), null);
+    }),
+    true,
+  ),
+);
+
+it.effect("returns exactly 64 KB and rejects one byte more", () =>
+  withStatus(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const status = yield* FactoryStatus.FactoryStatus;
+      const exact = "x".repeat(64 * 1024);
+      yield* sql`
+        INSERT INTO workflow_store (key, value_json, updated_at)
+        VALUES ('factory.status', ${exact}, '2026-12-15T12:00:00.000Z')
+      `;
+      assert.equal(yield* status.read(), exact);
+
+      yield* sql`
+        UPDATE workflow_store
+        SET value_json = ${"x".repeat(64 * 1024 + 1)}
+        WHERE key = 'factory.status'
+      `;
+      assert.equal(yield* status.read(), null);
+    }),
+    true,
+  ),
+);
+
 it.effect("surfaces a workflow store read failure that is not a missing table", () =>
   withStatus(
     Effect.gen(function* () {
