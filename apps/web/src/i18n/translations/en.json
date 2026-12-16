@@ -22697,7 +22697,6 @@
   "4638fb40f5d37c1b": "Job status table",
   "2803195059fa2d83": "Job",
   "0d21598ffa2f8223": "Worker",
-  "d3e8bb7d23e4f51a": "State",
   "ddbdb2449ffc1097": "GitHub tools are not installed on this Mac",
   "801963dbd535d291": "No other Macs are listed on this Mac",
   "ec70fccecf352685": "GitHub settings have a mistake",
@@ -22773,13 +22772,6 @@
     }
   ],
   "4fb1cb70618c4301": "Key",
-  "589ee265514dfac3": [
-    "Screenshot at ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "6090ea8b071ebd4f": "No bake-offs running",
   "7dbcd3d2f3d21349": [
     "Choose ",

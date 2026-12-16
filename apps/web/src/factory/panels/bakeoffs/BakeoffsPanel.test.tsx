@@ -29,10 +29,12 @@ describe("BakeoffsPanel", () => {
     expect(out).toContain("Ledger");
     expect(out).toContain("A");
     expect(out).toContain("B");
-    expect(out).toContain("a-1440.png");
-    expect(out).toContain("b-768.png");
-    expect(out).toContain("b-390.png");
-    expect(out).toContain("Screenshot at 1440");
+    expect(out).toContain("1440");
+    expect(out).toContain("768");
+    expect(out).toContain("390");
+    expect(out).toContain("Not collected yet");
+    expect(out).not.toContain("a-1440.png");
+    expect(out).not.toContain("Screenshot at 1440");
     expect(out).toContain("Choose A");
     expect(out).toContain("Choose B");
     expect(out).not.toContain("Impeccable");
